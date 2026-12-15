@@ -5,3 +5,6 @@ Captured both existing frontends. Reviewed gateway routes, accounting, model dep
 
 ## Phase 1 · Hosted API
 Added Alembic revision b7128810c002, accounts, membership checks, credential custody, tenant reads, plan enforcement, alerts, Checkout and webhook handling. Migrated a fresh pgvector database. With development routes explicitly enabled, 384 pytest checks passed including a production 404 check and signed fixture replay. Initial failures for test environment and validation order were resolved. External GitHub, Stripe and SMTP flows, concurrency hardening and full route coverage remain release gates.
+
+## Phase 2 · Console
+Moved account and organisation workflows to /app, added onboarding and isolated the explicitly labelled sandbox. Generated the hosted OpenAPI snapshot. Typecheck, production build and three decimal/forecast tests passed. Browser verification follows in Phase 5. Ledger pagination currently fetches all pages for local sorting, which needs load testing at higher volumes.
