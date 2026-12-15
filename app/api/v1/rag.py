@@ -108,6 +108,25 @@ async def rag_query(
             detail="Provider timeout",
         ) from exc
     except GenerationProviderError as exc:
+        # Keep actionable accounting errors without echoing arbitrary provider data.
+        if budget.is_generation_preserved:
+            reason = next(
+                (
+                    field
+                    for field in (
+                        "no usage metadata",
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "thinking_tokens",
+                        "total_tokens",
+                    )
+                    if field in str(exc)
+                ),
+                "invalid token counts",
+            )
+            raise HTTPException(
+                502, f"Incomplete provider accounting ({reason}). Reservation retained."
+            ) from exc
         if "count_prompt_tokens" in str(exc):
             raise HTTPException(
                 status_code=500,

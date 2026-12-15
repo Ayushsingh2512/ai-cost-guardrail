@@ -39,7 +39,11 @@ class UsageService:
         """
 
         tenant = (
-            db.query(Tenant).filter(Tenant.id == tenant_id).with_for_update().first()
+            db.query(Tenant)
+            .filter(Tenant.id == tenant_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
 
         if tenant is None:
@@ -108,7 +112,11 @@ class UsageService:
         )
 
         tenant = (
-            db.query(Tenant).filter(Tenant.id == tenant_id).with_for_update().first()
+            db.query(Tenant)
+            .filter(Tenant.id == tenant_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
 
         if tenant is None:
@@ -169,6 +177,7 @@ class UsageService:
         tenant = (
             db.query(Tenant)
             .filter(Tenant.id == usage.tenant_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -213,6 +222,7 @@ class UsageService:
         tenant = (
             db.query(Tenant)
             .filter(Tenant.id == usage.tenant_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )

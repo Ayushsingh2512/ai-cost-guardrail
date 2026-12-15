@@ -60,6 +60,9 @@ def actor(request: Request, db: Session = Depends(get_db)):
     )
     if not user:
         raise HTTPException(401, "Sign in again")
+    expected = request.headers.get("X-Organisation")
+    if expected and expected != str(user.tenant_id):
+        raise HTTPException(409, "Organisation changed. Reload this page.")
     return dict(user)
 
 

@@ -15,7 +15,12 @@ def install(app, config):
         CORSMiddleware,
         allow_origins=[config.origin],
         allow_credentials=True,
-        allow_headers=["Content-Type", "Authorization", "X-Guardrail"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-Guardrail",
+            "X-Organisation",
+        ],
         allow_methods=["GET", "POST", "PUT", "DELETE"],
     )
 

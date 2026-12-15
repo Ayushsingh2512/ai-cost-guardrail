@@ -117,5 +117,7 @@ export async function identity(): Promise<Identity> {
       role: "member",
       organisations: [{ id: 0, name: "Atlas Workspace", role: "member" }],
     };
-  return (await api.get<Identity>("/me")).data;
+  const user = (await api.get<Identity>("/me")).data;
+  api.defaults.headers.common["X-Organisation"] = String(user.tenant_id);
+  return user;
 }

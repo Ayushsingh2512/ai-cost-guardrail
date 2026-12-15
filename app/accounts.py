@@ -152,7 +152,7 @@ def signup(
     throttle(email + ":signup", 4)
     account = one(
         db,
-        "INSERT INTO accounts(email,password_hash) VALUES(:email,:password) ON CONFLICT DO NOTHING RETURNING *",
+        "INSERT INTO accounts(email,password_hash) VALUES(:email,:password) ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash WHERE NOT accounts.verified RETURNING *",
         email=email,
         password=hasher.hash(body.password),
     )

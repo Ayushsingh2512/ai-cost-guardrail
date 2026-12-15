@@ -56,7 +56,9 @@ def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) 
     customer = row.customer
     if not customer:
         customer = stripe.Customer.create(
-            email=user["email"], api_key=key, idempotency_key=f"tenant-{t}"
+            email=user["email"],
+            api_key=key,
+            idempotency_key=f"tenant-{t}",
         ).id
         query(
             db,
@@ -64,7 +66,6 @@ def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) 
             customer=customer,
             t=t,
         )
-        db.commit()
     url = settings.origin + "/app/billing"
     session = stripe.checkout.Session.create(
         mode="subscription",
@@ -72,8 +73,10 @@ def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) 
         line_items=[{"price": price, "quantity": 1}],
         success_url=url,
         cancel_url=url,
+        idempotency_key=f"checkout-{customer}-{body.plan}-{row.event_time}",
         api_key=key,
     )
+    db.commit()
     return Link(url=session.url)
 
 

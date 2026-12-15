@@ -1477,8 +1477,7 @@
         "properties": {
           "message": {
             "type": "string",
-            "title": "Message",
-            "default": "bay harbour butcher"
+            "title": "Message"
           },
           "model": {
             "type": "string",
@@ -1492,6 +1491,9 @@
           }
         },
         "type": "object",
+        "required": [
+          "message"
+        ],
         "title": "ChatRequest"
       },
       "Confirm": {

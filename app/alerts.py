@@ -2,6 +2,7 @@
 
 import time
 
+from app.core.config import settings
 from app.hosted import mailer, query, rows
 from app.services.database import SessionLocal
 
@@ -23,7 +24,7 @@ def deliver():
             db,
             """SELECT a.*,u.email FROM alerts a JOIN memberships m USING(tenant_id)
         JOIN accounts u ON u.id=m.account_id WHERE NOT sent AND m.role='owner'
-        ORDER BY period LIMIT 10 FOR UPDATE OF a SKIP LOCKED""",
+        ORDER BY period LIMIT 1 FOR UPDATE OF a SKIP LOCKED""",
         )
         for row in alerts:
             mailer().send(
@@ -40,6 +41,7 @@ def deliver():
 
 
 if __name__ == "__main__":
+    settings.check()
     while True:
         deliver()
         time.sleep(30)

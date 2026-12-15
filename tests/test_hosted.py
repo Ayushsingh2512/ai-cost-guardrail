@@ -169,3 +169,80 @@ def test_webhook(inbox, monkeypatch):
         if i:
             assert response.json()["duplicate"]
     assert a.get("/api/billing").json()["plan"] == "Pro"
+
+
+def test_access_boundaries_and_plan(inbox, monkeypatch):
+    from app.hosted import limits
+
+    a, _body, t = register(inbox)
+    assert a.get("/api/me", headers={"X-Organisation": str(t + 1)}).status_code == 409
+    assert a.post("/api/auth/verify", json={"token": inbox[-1]}).status_code == 400
+    assert a.get("/healthz").status_code == 200
+    assert a.get("/readyz").status_code == 200
+    assert len(a.get("/api/plans").json()) == 3
+    assert a.post("/api/portal").status_code == 409
+    monkeypatch.setattr(settings, "stripe_secret", "")
+    assert a.post("/api/checkout", json={"plan": "Team"}).status_code == 503
+    assert a.put("/api/provider", json={"key": secret()}).status_code == 200
+    monkeypatch.setitem(limits, "Free", 1)
+    key = a.post("/api/keys").json()["key"]
+    headers = {"Authorization": "Bearer " + key}
+    assert (
+        a.post("/api/v1/chat", headers=headers, json={"message": "hello"}).status_code
+        == 200
+    )
+    assert (
+        a.post("/api/v1/chat", headers=headers, json={"message": "hello"}).status_code
+        == 402
+    )
+    assert (
+        a.post(
+            "/api/v1/rag/query", headers=headers, json={"query": "hello"}
+        ).status_code
+        == 402
+    )
+    assert a.delete("/api/provider").status_code == 200
+    org = a.post("/api/orgs", json={"name": "Second"}).json()
+    assert a.post("/api/active", json=org).status_code == 200
+    assert a.get("/api/usage").json()["total"] == 0
+    assert a.get("/api/billing").json()["used"] == 0
+    assert a.get("/api/keys").json() == []
+    assert a.get("/api/auth/github/callback?code=x&state=invalid").status_code == 403
+
+
+def test_alerts_once_and_ciphertext(inbox):
+    from cryptography.exceptions import InvalidTag
+
+    from app.alerts import queue
+    from app.hosted import unseal
+
+    a, _, t = register(inbox)
+    value = secret()
+    a.put("/api/provider", json={"key": value})
+    with SessionLocal() as db:
+        stored = query(
+            db, "SELECT provider FROM controls WHERE tenant_id=:t", t=t
+        ).scalar()
+        assert value.encode() not in stored
+        assert unseal(t, stored) == value
+        with pytest.raises(InvalidTag):
+            unseal(t + 1, stored)
+    a.post("/api/v1/chat", json={"message": "hello"})
+    with SessionLocal() as db:
+        query(db, "UPDATE tenants SET monthly_budget=0.000001 WHERE id=:t", t=t)
+        queue(db, t)
+        queue(db, t)
+        assert (
+            query(db, "SELECT count(*) FROM alerts WHERE tenant_id=:t", t=t).scalar()
+            == 2
+        )
+
+
+def test_login_lockout(inbox):
+    a, body, _ = register(inbox)
+    for _ in range(8):
+        assert (
+            a.post("/api/auth/login", json={**body, "password": secret()}).status_code
+            == 401
+        )
+    assert a.post("/api/auth/login", json=body).status_code == 429
