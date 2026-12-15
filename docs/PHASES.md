@@ -2,3 +2,6 @@
 
 ## Phase 0 · Plan
 Captured both existing frontends. Reviewed gateway routes, accounting, model dependencies, migration chain, service configuration and browser entry points. Verified the initial migration head and local Docker engine availability. Implementation and integration checks follow.
+
+## Phase 1 · Hosted API
+Added Alembic revision b7128810c002, accounts, membership checks, credential custody, tenant reads, plan enforcement, alerts, Checkout and webhook handling. Migrated a fresh pgvector database. With development routes explicitly enabled, 384 pytest checks passed including a production 404 check and signed fixture replay. Initial failures for test environment and validation order were resolved. External GitHub, Stripe and SMTP flows, concurrency hardening and full route coverage remain release gates.
