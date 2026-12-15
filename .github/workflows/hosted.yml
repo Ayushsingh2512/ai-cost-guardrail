@@ -1,0 +1,31 @@
+name: Hosted checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        folder: [site, dashboard]
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run src
+      - run: npm run build
+      - run: npm audit --audit-level=high
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/deps.txt
+      - run: uvx pip-audit -r /tmp/deps.txt
+      - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:latest git --redact /repo
