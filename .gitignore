@@ -51,3 +51,7 @@ node_modules/
 !/dashboard/package-lock.json
 !/site/package.json
 !/site/package-lock.json
+
+# Browser test outputs
+dashboard/test-results/
+dashboard/playwright-report/

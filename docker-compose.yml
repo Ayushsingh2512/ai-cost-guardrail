@@ -1,5 +1,4 @@
 x-service: &service
-  build: .
   image: guardrail-local-api
   environment:
     ENVIRONMENT: ${GUARDRAIL_ENV:-test}
@@ -34,16 +33,19 @@ services:
   redis:
     image: redis:7-alpine
   migrate:
+    build: .
     <<: *service
     command: ["alembic","upgrade","head"]
     depends_on:
       postgres: {condition: service_healthy}
   api:
+    pull_policy: never
     <<: *service
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_started}
   alerts:
+    pull_policy: never
     <<: *service
     command: ["python","-m","app.alerts"]
     restart: on-failure
