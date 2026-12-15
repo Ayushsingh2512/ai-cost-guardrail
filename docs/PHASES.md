@@ -8,3 +8,6 @@ Added Alembic revision b7128810c002, accounts, membership checks, credential cus
 
 ## Phase 2 · Console
 Moved account and organisation workflows to /app, added onboarding and isolated the explicitly labelled sandbox. Generated the hosted OpenAPI snapshot. Typecheck, production build and three decimal/forecast tests passed. Browser verification follows in Phase 5. Ledger pagination currently fetches all pages for local sorting, which needs load testing at higher volumes.
+
+## Phase 3 · Public site
+Kept the scroll scene, deferred WebGL until after paint and added entry points into signup, login and demo. Generated public pages, draft legal notices, sitemap and social PNGs. Production build and scenario test passed. Owner-supplied URLs, legal review, browser and Lighthouse checks remain.
