@@ -1,0 +1,5 @@
+[
+ {"name":"Free","price":"$0","limit":100},
+ {"name":"Pro","price":null,"limit":10000},
+ {"name":"Team","price":null,"limit":100000}
+]
