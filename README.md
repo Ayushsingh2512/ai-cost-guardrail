@@ -8,6 +8,10 @@ The goal is not to pretend this is a complete enterprise AI platform. The goal i
 
 ---
 
+## Dashboard
+
+The React gateway console is in [dashboard/](./dashboard/README.md). Its setup guide covers Demo Mode, live API configuration, and the reporting endpoints needed for live budget and usage data.
+
 ## What it does
 
 ### LLM gateway
