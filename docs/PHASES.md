@@ -11,3 +11,6 @@ Moved account and organisation workflows to /app, added onboarding and isolated 
 
 ## Phase 3 · Public site
 Kept the scroll scene, deferred WebGL until after paint and added entry points into signup, login and demo. Generated public pages, draft legal notices, sitemap and social PNGs. Production build and scenario test passed. Owner-supplied URLs, legal review, browser and Lighthouse checks remain.
+
+## Phase 4 · Operations
+Added container builds, private services, proxy routing, CI checks, deployment and incident procedures. Compose configuration validated. The full image build and service acceptance run are tracked in Phase 5. Cloud deployment, DNS, secrets, external services and a backup restoration exercise remain operator work.
