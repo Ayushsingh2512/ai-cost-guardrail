@@ -1,7 +1,10 @@
 """Hosted accounts and organisation controls."""
+
 from alembic import op
+
 revision = "b7128810c002"
 down_revision = "a593c7273588"
+
 
 def upgrade():
     op.execute("""
@@ -17,6 +20,8 @@ def upgrade():
     ALTER TABLE usage_records ADD COLUMN finalized_at timestamptz;
     CREATE INDEX usage_period ON usage_records(tenant_id,created_at);
     """)
+
+
 def downgrade():
     op.execute("""DROP INDEX usage_period;
     ALTER TABLE usage_records DROP COLUMN finalized_at;

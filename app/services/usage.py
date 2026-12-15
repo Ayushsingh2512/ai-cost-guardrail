@@ -190,6 +190,16 @@ class UsageService:
         usage.status = "completed"
 
         db.flush()
+        if isinstance(db, Session):
+            from app.alerts import queue
+            from app.hosted import query
+
+            query(
+                db,
+                "UPDATE usage_records SET finalized_at=now() WHERE id=:id",
+                id=usage.id,
+            )
+            queue(db, usage.tenant_id)
 
     def settle_failure(
         self,
@@ -215,6 +225,14 @@ class UsageService:
 
         usage.actual_cost = Decimal(0)
         usage.status = "failed"
+        if isinstance(db, Session):
+            from app.hosted import query
+
+            query(
+                db,
+                "UPDATE usage_records SET finalized_at=now() WHERE id=:id",
+                id=usage.id,
+            )
 
         db.flush()
 
