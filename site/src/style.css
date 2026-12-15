@@ -500,3 +500,146 @@ dd {
     transition: none !important;
   }
 }
+.entry,
+.directory,
+.actions {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.directory {
+  font-size: 14px;
+  text-transform: capitalize;
+  color: var(--mute);
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.public {
+  background: var(--bg);
+}
+.public main {
+  width: min(92%, 1000px);
+  margin: 0 auto;
+  padding: 140px 0 70px;
+}
+.public h1 {
+  font-size: clamp(42px, 6vw, 82px);
+  max-width: 900px;
+}
+.public p {
+  max-width: 66ch;
+  overflow-wrap: anywhere;
+}
+.public section {
+  display: block;
+  min-height: 0;
+  padding: 26px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+}
+.public h2 {
+  font-size: 28px;
+  letter-spacing: -0.035em;
+}
+.public section p {
+  margin-top: 12px;
+}
+.public p a,
+.public th a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  color: var(--fg);
+}
+.public table {
+  width: 100%;
+  margin: 40px 0;
+  text-align: left;
+}
+.public caption {
+  text-align: left;
+  color: var(--mute);
+  margin-bottom: 16px;
+}
+.public td,
+.public th {
+  padding: 16px 5px;
+  border-bottom: 1px solid var(--line);
+}
+.public pre {
+  background: #18191d;
+  padding: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.65 var(--mono);
+}
+.draft {
+  display: block;
+  margin-top: 24px;
+  border: 1px solid currentColor;
+  padding: 12px;
+}
+@media (max-width: 1050px) {
+  header nav {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .entry {
+    gap: 11px;
+    font-size: 12px;
+  }
+  .public main {
+    padding-top: 92px;
+  }
+  .actions {
+    gap: 10px 15px;
+  }
+  .directory {
+    gap: 10px;
+  }
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f7f7f8;
+    --fg: #141518;
+    --mute: #52545b;
+    --line: #d2d3d6;
+  }
+  body {
+    background: var(--bg) !important;
+  }
+  p,
+  small,
+  h1 span {
+    color: #494c54;
+  }
+  a:hover,
+  .blocked,
+  .reject dd {
+    color: #9b3713;
+  }
+  .layers button[aria-pressed="true"],
+  .options,
+  .options button:hover,
+  .public pre {
+    background: #e1e2e5;
+  }
+  .options button {
+    color: var(--fg);
+  }
+  .options button[aria-pressed="true"] {
+    background: #1d1e21;
+    color: white;
+  }
+  :focus-visible {
+    outline-color: #9b3713;
+  }
+  .diagram {
+    color: white;
+  }
+  .gridlines {
+    filter: invert(1);
+  }
+}

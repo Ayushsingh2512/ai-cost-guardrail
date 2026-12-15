@@ -18,8 +18,10 @@ import Lenis from "lenis";
 import { layers, num, scenarios, type Pose } from "./story";
 const Scene = lazy(() => import("./Scene"));
 // TODO: Set VITE_REPO_URL at deployment.
-const repo = import.meta.env.VITE_REPO_URL || "#";
-const demo = import.meta.env.VITE_DEMO_URL;
+const repo =
+  import.meta.env.VITE_REPO_URL ||
+  "https://github.com/Ayushsingh2512/ai-cost-guardrail";
+const demo = "/app/demo/";
 const ids = ["overview", "layers", "inspector", "specs"];
 const specs = [
   ["Identity", "Tenant-scoped JWTs"],
@@ -31,7 +33,7 @@ const specs = [
 ];
 function Repository() {
   return (
-    <a className="primary" href={repo}>
+    <a href={repo}>
       View on GitHub <ArrowUpRight size={19} />
     </a>
   );
@@ -78,6 +80,13 @@ function App() {
   const [chapter, setChapter] = useState(0),
     [highlight, setHighlight] = useState(-1),
     [scenario, setScenario] = useState(0);
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      requestAnimationFrame(() => setPainted(true)),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const [ready, setReady] = useState(false),
     [failed, setFailed] = useState(false),
     [active, setActive] = useState(true);
@@ -144,9 +153,13 @@ function App() {
             </a>
           ))}
         </nav>
-        <a className="repo" href={repo}>
-          GitHub <ArrowUpRight size={16} />
-        </a>
+        <div className="entry">
+          <a href="/pricing/">Pricing</a>
+          <a href="/docs/">Docs</a>
+          <a className="repo" href="/app/login">
+            Sign in
+          </a>
+        </div>
       </header>
       <div
         className="stage"
@@ -161,7 +174,7 @@ function App() {
           <i />
           <i />
         </div>
-        {!failed && (
+        {painted && !failed && (
           <Boundary fail={() => setFailed(true)}>
             <Suspense fallback={null}>
               <Scene
@@ -214,6 +227,9 @@ function App() {
               your app spends a cent on an LLM call.
             </p>
             <div className="actions">
+              <a className="primary" href="/app/signup">
+                Start free <ArrowUpRight size={17} />
+              </a>
               <Repository />
               <a href="#layers">
                 Open the stack <ArrowDown size={16} />
@@ -305,12 +321,38 @@ function App() {
               ))}
             </dl>
             <div className="actions">
+              <a className="primary" href="/app/signup">
+                Start free <ArrowUpRight size={17} />
+              </a>
               <Repository />
               {demo && (
                 <a href={demo}>
-                  Dashboard demo <ArrowUpRight size={16} />
+                  Live demo <ArrowUpRight size={16} />
                 </a>
               )}
+            </div>
+            <div className="directory">
+              {[
+                "pricing",
+                "docs",
+                "about",
+                "contact",
+                "changelog",
+                "status",
+                "security",
+                "terms",
+                "privacy",
+                "acceptable",
+                "dpa",
+              ].map((page) => (
+                <a key={page} href={"/" + page + "/"}>
+                  {page === "acceptable"
+                    ? "Acceptable use"
+                    : page === "dpa"
+                      ? "DPA"
+                      : page}
+                </a>
+              ))}
             </div>
           </div>
         </section>
