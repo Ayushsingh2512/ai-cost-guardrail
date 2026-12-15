@@ -1,59 +1,121 @@
 import axios from "axios";
-import type { RagResult, Tenant } from "./data";
-import { usePreferences, useSession } from "./state";
-
-export const messages: Record<number, string> = {
-  400: "The gateway rejected the request. Check your query or available budget.",
-  401: "Your session is invalid or expired. Sign in again.",
-  403: "The gateway did not authorize this request. Check your bearer token.",
-  404: "The gateway could not find this resource. Check the tenant ID or gateway configuration.",
-  422: "Check the form values and try again.",
-  429: "The rate limit was reached. Wait a moment and try again.",
-  502: "The model provider returned an error. Try again shortly.",
-  503: "A gateway dependency is unavailable. Try again shortly.",
-  504: "The model provider timed out. Try a shorter query or retry shortly.",
+import { demo } from "./state";
+import { sampleRepository, type Usage, type RagResult } from "./data";
+const messages: Record<number, string> = {
+  401: "Sign in again or check your credentials.",
+  402: "Monthly plan limit reached. Review Billing.",
+  403: "You don’t have permission for this action.",
+  409: "This change conflicts with your current organisation settings.",
+  422: "Check the fields and try again.",
+  429: "Rate limit reached. Wait before retrying.",
+  502: "Provider unavailable. Retry shortly.",
+  504: "Provider timed out. Try a shorter query.",
 };
 export function describeError(error: unknown) {
-  if (!axios.isAxiosError(error)) return { text: error instanceof Error ? error.message : "Something went wrong. Try again.", offline: false };
-  const code = error.response?.status;
-  if (!code) return { text: "The gateway couldn’t be reached. Check the API address, network, and CORS configuration.", offline: true };
-  const detail: unknown = error.response?.data?.detail;
-  return { text: (messages[code] ?? "The gateway could not complete the request.") + (typeof detail === "string" ? " " + detail : ""), offline: false };
+  if (!axios.isAxiosError(error))
+    return { text: "Unable to complete the request.", offline: false };
+  const status = error.response?.status;
+  const detail = error.response?.data?.detail;
+  return {
+    text: status
+      ? (messages[status] ??
+        (typeof detail === "string" ? detail : "Service unavailable."))
+      : "Cannot reach the gateway.",
+    offline: !status,
+  };
 }
-
-const http = axios.create({ timeout: 65000, headers: { Accept: "application/json" } });
-http.interceptors.response.use(undefined, (error: unknown) => {
-  if (axios.isAxiosError(error) && error.response?.status === 401) {
-    usePreferences.getState().setDemo(false);
-    useSession.getState().end(messages[401]);
-  }
-  return Promise.reject(error);
+export const api = axios.create({
+  baseURL: "/api",
+  timeout: 65000,
+  headers: { "X-Guardrail": "1" },
 });
-const base = () => usePreferences.getState().base;
-
-export async function checkGateway() {
-  await http.get("/", { baseURL: base(), timeout: 6000 });
+api.interceptors.request.use((config) => {
+  if (demo) throw Error("Read-only demo");
+  return config;
+});
+let refreshing: Promise<unknown> | undefined;
+api.interceptors.response.use(undefined, async (error) => {
+  const config = error.config;
+  if (
+    error.response?.status !== 401 ||
+    !config ||
+    config.url.startsWith("/auth/")
+  )
+    throw error;
+  if (!config.retried && !config.headers.Authorization) {
+    config.retried = true;
+    try {
+      refreshing ??= api.post("/auth/refresh").finally(() => {
+        refreshing = undefined;
+      });
+      await refreshing;
+      return api(config);
+    } catch {
+      /* A rejected refresh ends the browser session. */
+    }
+  }
+  location.replace("/app/login?expired=1");
+  throw error;
+});
+export async function queryGateway(
+  query: string,
+  top_k: number,
+  signal: AbortSignal,
+) {
+  return (
+    await api.post<RagResult>("/v1/rag/query", { query, top_k }, { signal })
+  ).data;
 }
-
-export async function issueToken(tenant_id: string, user_id: string) {
-  const { data } = await http.post<{ access_token: string; token_type: string }>("/token", undefined, {
-    baseURL: base(), params: { tenant_id, user_id }, timeout: 10000,
-  });
-  if (typeof data?.access_token !== "string" || !data.access_token) throw new Error("The gateway did not return a token.");
-  return data.access_token;
+export type Summary = {
+  budget: string;
+  spent: string;
+  reserved: string;
+  active: number;
+  rag: number;
+  daily: { day: string; cost: string }[];
+  breakdown: { operation: string; cost: string }[];
+};
+export async function report(all = false) {
+  if (demo) return sampleRepository.report();
+  const [summary, first] = await Promise.all([
+    api.get<Summary>("/summary"),
+    api.get<{ items: Usage[]; total: number }>("/usage", {
+      params: { size: all ? 500 : 5 },
+    }),
+  ]);
+  const records = first.data.items;
+  if (all)
+    for (let page = 2; page <= Math.ceil(first.data.total / 500); page++) {
+      records.push(
+        ...(await api.get("/usage", { params: { size: 500, page } })).data
+          .items,
+      );
+    }
+  const ragIds = new Set(
+    records.filter((r) => r.operation === "embed").map((r) => r.request_id),
+  );
+  records.forEach((r) => (r.kind = ragIds.has(r.request_id) ? "rag" : "chat"));
+  return {
+    summary: summary.data,
+    records,
+    budget: summary.data.budget,
+    asOf: new Date(),
+  };
 }
-
-export async function queryGateway(query: string, top_k: number, token: string, signal: AbortSignal) {
-  const { data } = await http.post<RagResult>("/api/v1/rag/query", { query, top_k }, {
-    baseURL: base(), headers: { Authorization: "Bearer " + token }, signal,
-  });
-  return data;
+export const ledgerReport = () => report(true);
+export type Identity = {
+  email: string;
+  tenant_id: number;
+  role: string;
+  organisations: { id: number; name: string; role: string }[];
+};
+export async function identity(): Promise<Identity> {
+  if (demo)
+    return {
+      email: "Live demo",
+      tenant_id: 0,
+      role: "member",
+      organisations: [{ id: 0, name: "Atlas Workspace", role: "member" }],
+    };
+  return (await api.get<Identity>("/me")).data;
 }
-
-export async function createGatewayTenant(name: string, monthly_budget: string): Promise<Tenant> {
-  const { data } = await http.post<{ id: number; name: string; monthly_budget: number | string }>("/tenants/", undefined, {
-    baseURL: base(), params: { name, monthly_budget },
-  });
-  return { id: String(data.id), name: data.name, monthly_budget, spent: "0.000000", reserved: "0.000000" };
-}
-

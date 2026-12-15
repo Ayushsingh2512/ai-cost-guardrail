@@ -6,25 +6,35 @@ import { defineConfig, loadEnv } from "vite";
 export default defineConfig(({ mode }) => {
   const { VITE_API_PROXY_TARGET } = loadEnv(mode, process.cwd());
   return {
+    base: "/app/",
     plugins: [react(), tailwindcss()],
-    resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
+    resolve: {
+      alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
+    },
     build: {
       rolldownOptions: {
         output: {
           codeSplitting: {
-            groups: [{ name: "react-core", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ }],
+            groups: [
+              {
+                name: "react-core",
+                test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+              },
+            ],
           },
         },
       },
     },
     server: {
-      proxy: VITE_API_PROXY_TARGET ? {
-        "/gateway": {
-          target: VITE_API_PROXY_TARGET,
-          changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/gateway(?=\/|$)/, "") || "/",
-        },
-      } : undefined,
+      proxy: VITE_API_PROXY_TARGET
+        ? {
+            "/gateway": {
+              target: VITE_API_PROXY_TARGET,
+              changeOrigin: true,
+              rewrite: (path) => path.replace(/^\/gateway(?=\/|$)/, "") || "/",
+            },
+          }
+        : undefined,
     },
   };
 });
