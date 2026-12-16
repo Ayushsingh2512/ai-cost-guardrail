@@ -41,3 +41,11 @@ Added tenant-serialized reservation recovery, provider-dispatch tracking, creden
 Apply Alembic revision e5cb3cb04088 before upgrading the API and worker. Reservation recovery defaults on, and the hosted provider timeout defaults to 120 seconds per SDK request. Incomplete chat usage now returns 502 with an estimated settlement. The RAG response adds injection and PII category arrays. The evidence framing increments the prompt version to rag-grounded-v2. Credential handling defaults to redact and injection detection defaults to log_only. PII is off by default. See [reservation upgrade instructions](RESERVATIONS.md) and [content settings](CONTENT-SAFETY.md).
 
 The full P0 backend run passed 427 tests. The three focused tenant audit, tenant-specific PII and metrics access checks also passed. Ruff and Pyright on the new modules passed. The repository-wide exploratory Pyright run reported 18 diagnostics, including unresolved imports and existing annotations.
+
+## Gaps P1 · Shared limits and provider boundary
+
+Moved the hosted Gemini chat breaker to Redis with a leased probe and local fallback. Added plan-based tenant and key limits with an atomic Redis operation, and bounded Redis socket calls. Wrapped Gemini SDK operations and usage reporting behind an adapter. Gateway accounting remains synchronous. Alert delivery and stale reservation recovery run in the worker. A second provider and scheduled rollups were deferred because the current scope has no demonstrated need for either.
+
+All 433 backend tests passed, including concurrent Redis admissions and limiter requests, an expired and stale probe, and Redis failure. Ruff and targeted Pyright passed. Both frontend typechecks passed, with the site checked using a fresh dependency tree outside its locked working directory.
+
+The default breaker backend is Redis. Per-key limits now apply to gateway API keys, and paid plans have higher tenant limits. The response shapes are unchanged. No database migration is required. Upgrade gateway instances together as described in SHARED-LIMITS.md.

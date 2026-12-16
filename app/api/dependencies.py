@@ -10,6 +10,7 @@ from app.schemas.chat import ChatRequest
 from app.schemas.rag import RAGRequest
 from app.services.database import get_db
 from app.services.guardrail import RateLimitExceeded, guardrail_service
+from app.services.provider import GeminiProvider
 from app.services.redis_client import get_redis_client
 
 security = HTTPBearer(auto_error=False)
@@ -25,7 +26,12 @@ def get_current_user(
 ) -> dict:
     with telemetry.stage("auth"):
         user = authenticate(request, db, credentials)
-    request.state.tenant_id = int(user["tenant_id"])
+    tenant_id = int(user["tenant_id"])
+    request.state.tenant_id = tenant_id
+    plan = query(
+        db, "SELECT plan FROM controls WHERE tenant_id=:t", t=tenant_id
+    ).scalar()
+    user["plan"] = plan or "Free"
     return user
 
 
@@ -39,7 +45,7 @@ def authenticate(request, db, credentials) -> dict:
     if credentials.credentials.startswith("acg_"):
         key = one(
             db,
-            "UPDATE gateway_keys SET last_used=now() WHERE digest=:d RETURNING tenant_id,user_id",
+            "UPDATE gateway_keys SET last_used=now() WHERE digest=:d RETURNING tenant_id,user_id,id AS gateway_key_id",
             d=digest(credentials.credentials),
         )
         if not key:
@@ -111,7 +117,7 @@ async def get_genai_client(
         api_key=key, http_options={"timeout": settings.provider_timeout_seconds * 1000}
     )
     try:
-        yield client
+        yield GeminiProvider(client)
     finally:
         await client.aio.aclose()
         client.close()
@@ -131,9 +137,17 @@ def _check_guardrails(
             model=model,
         )
         with telemetry.stage("rate_limit"):
+            plan = settings.plan_rate_limits[current_user.get("plan", "Free")]
+            key_id = current_user.get("gateway_key_id")
+            key_params = (
+                {"key_id": key_id, "key_limit": plan.key} if key_id is not None else {}
+            )
             guardrail_service.check_rate_limit(
                 redis_client,
                 int(current_user["tenant_id"]),
+                limit=plan.tenant,
+                window_seconds=settings.rate_limit_window_seconds,
+                **key_params,
             )
 
     except RateLimitExceeded as exc:

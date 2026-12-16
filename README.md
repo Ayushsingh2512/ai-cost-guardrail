@@ -298,7 +298,7 @@ HALF_OPEN
 
 The circuit breaker includes a single recovery probe when entering `HALF_OPEN`, preventing multiple concurrent requests from independently probing the failing provider.
 
-The current circuit breaker is **per-process in-memory state**. A distributed breaker shared by multiple API instances is future work.
+Hosted Gemini chat uses a shared Redis breaker with a leased recovery probe and in-memory fallback. See [shared limits and circuit state](docs/SHARED-LIMITS.md).
 
 ---
 
@@ -799,9 +799,7 @@ The next focus is completing real-dependency validation, failure recovery, and s
 - [ ] Benchmark exact vector search before adding ANN indexing
 - [ ] Add HNSW with `vector_cosine_ops` only if benchmarking justifies it
 - [ ] Caching layer
-- [ ] Distributed circuit breaker
-- [ ] Distributed rate-limit architecture where required
-- [ ] Additional provider integration behind a common interface
+- [ ] Validate shared Redis protections under deployed traffic and outages
 
 ---
 

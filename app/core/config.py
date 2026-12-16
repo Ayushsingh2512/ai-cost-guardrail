@@ -1,7 +1,12 @@
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class RateLimits(BaseModel):
+    tenant: int = Field(ge=1)
+    key: int = Field(ge=1)
 
 
 class Settings(BaseSettings):
@@ -41,10 +46,22 @@ class Settings(BaseSettings):
     rag_passage_max_chars: int = Field(default=4000, ge=100, le=16000)
     metrics_token: str = ""
     otlp_traces_endpoint: str = ""
+    circuit_breaker_backend: Literal["redis", "memory"] = "redis"
+    redis_socket_timeout_seconds: float = Field(default=2, gt=0, le=30)
+    rate_limit_window_seconds: int = Field(default=60, ge=1, le=3600)
+    plan_rate_limits: dict[str, RateLimits] = Field(
+        default_factory=lambda: {
+            "Free": RateLimits(tenant=30, key=15),
+            "Pro": RateLimits(tenant=120, key=60),
+            "Team": RateLimits(tenant=300, key=150),
+        }
+    )
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
     def check_reservation_timeout(self):
+        if set(self.plan_rate_limits) != {"Free", "Pro", "Team"}:
+            raise ValueError("Rate limits must specify the Free, Pro and Team plans")
         if self.reservation_timeout_seconds < self.provider_timeout_seconds + 60:
             raise ValueError(
                 "Reservation timeout must exceed provider timeout by at least 60 seconds"

@@ -1,3 +1,4 @@
+from asyncio import to_thread
 from uuid import uuid4
 
 import httpx
@@ -19,6 +20,11 @@ from app.services.circuit_breaker import circuit_breaker
 from app.services.cost_engine import cost_engine
 from app.services.database import get_db
 from app.services.models import Tenant
+from app.services.provider import GeminiProvider, gemini_provider
+from app.services.redis_client import get_redis_client
+from app.services.shared_breaker import LocalBreaker, RedisBreaker
+
+local_breaker = LocalBreaker(circuit_breaker)
 from app.services.usage import usage_service
 
 router = APIRouter(prefix="/api/v1", tags=["Chat"])
@@ -52,6 +58,7 @@ async def chat(
     # Generate request ID
     # ─────────────────────────────────────
 
+    provider = gemini_provider(client)
     request_id = str(uuid4())
     http_request.state.request_id = request_id
     message = apply_secret_mode(
@@ -66,7 +73,7 @@ async def chat(
     message, pii_flags = apply_pii(message, pii_mode, settings.pii_locale)
 
     try:
-        token_count = await client.aio.models.count_tokens(
+        token_count = await provider.count(
             model=request.model,
             contents=message,
         )
@@ -121,7 +128,19 @@ async def chat(
     # Circuit breaker
     # ─────────────────────────────────────
 
-    if not circuit_breaker.allow_request():
+    breaker = local_breaker
+    if (
+        isinstance(client, GeminiProvider)
+        and settings.circuit_breaker_backend == "redis"
+    ):
+        breaker = RedisBreaker(
+            get_redis_client(),
+            "gateway:breaker:gemini",
+            local_breaker,
+            probe_seconds=settings.provider_timeout_seconds + 60,
+        )
+    admission = await to_thread(breaker.admit)
+    if admission is None:
         usage_service.settle_failure(
             db=db,
             usage=usage,
@@ -144,7 +163,7 @@ async def chat(
     usage_service.mark_dispatched(db, usage)
     try:
         with telemetry.stage("generate", provider_call=True):
-            response = await client.aio.models.generate_content(
+            response = await provider.generate(
                 model=request.model,
                 contents=message,
                 config={
@@ -153,7 +172,7 @@ async def chat(
             )
 
     except httpx.TimeoutException:
-        circuit_breaker.record_failure()
+        await to_thread(breaker.finish, admission, False)
 
         try:
             usage_service.settle_failure(
@@ -176,7 +195,7 @@ async def chat(
         )
 
     except Exception:
-        circuit_breaker.record_failure()
+        await to_thread(breaker.finish, admission, False)
 
         try:
             usage_service.settle_failure(
@@ -199,14 +218,14 @@ async def chat(
         )
 
     # Gemini successfully responded.
-    circuit_breaker.record_success()
+    await to_thread(breaker.finish, admission, True)
 
     # ─────────────────────────────────────
     # Extract actual usage
     # ─────────────────────────────────────
 
-    usage_metadata = getattr(response, "usage_metadata", None)
-    for field in ("prompt_token_count", "candidates_token_count"):
+    usage_metadata = provider.usage(response)
+    for field in ("prompt", "completion"):
         count = getattr(usage_metadata, field, None)
         if type(count) is not int or count < 0:
             with telemetry.stage("settle"):
@@ -223,10 +242,10 @@ async def chat(
             db.commit()
             raise HTTPException(502, "Provider returned incomplete usage metadata")
 
-    input_tokens = usage_metadata.prompt_token_count or 0
-    thinking_tokens = usage_metadata.thoughts_token_count or 0
-    output_tokens = usage_metadata.candidates_token_count or 0
-    total_tokens = usage_metadata.total_token_count or (
+    input_tokens = usage_metadata.prompt or 0
+    thinking_tokens = usage_metadata.thinking or 0
+    output_tokens = usage_metadata.completion or 0
+    total_tokens = usage_metadata.total or (
         input_tokens + thinking_tokens + output_tokens
     )
 

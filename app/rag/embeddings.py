@@ -11,6 +11,7 @@ from google import genai
 from google.genai import types
 
 from app.rag.chunking import DocumentChunk
+from app.services.provider import gemini_provider
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ class GeminiEmbedder:
 
         for attempt in range(self.config.max_retries + 1):
             try:
-                response = self.client.models.embed_content(
+                response = gemini_provider(self.client).embed(
                     model=self.config.model,
                     contents=texts,
                     config=types.EmbedContentConfig(
@@ -359,7 +360,7 @@ class GeminiEmbedder:
 
         for attempt in range(self.config.max_retries + 1):
             try:
-                response = self.client.models.count_tokens(
+                response = gemini_provider(self.client).count_sync(
                     model=self.config.model,
                     contents=text,
                 )

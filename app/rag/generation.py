@@ -6,12 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-import httpx
 from google import genai
 from google.genai import types
 
 from app.core.config import settings
 from app.rag.injection import frame_passage
+from app.services.provider import GeminiProvider, gemini_provider
 
 PROMPT_VERSION = "rag-grounded-v2"
 
@@ -237,7 +237,7 @@ class GenerationService:
         started_at = time.monotonic()
 
         try:
-            response = await self.client.aio.models.generate_content(
+            response = await gemini_provider(self.client).generate(
                 model=self.config.model,
                 contents=prompt,
                 config=types.GenerateContentConfig(
@@ -351,7 +351,7 @@ class GenerationService:
             prompt_str = query
 
         try:
-            response = await self.client.aio.models.count_tokens(
+            response = await gemini_provider(self.client).count(
                 model=self.config.model,
                 contents=prompt_str,
                 config=types.CountTokensConfig(
@@ -412,31 +412,11 @@ class GenerationService:
         response,
         latency_ms: int,
     ) -> ProviderMeta:
-        usage = getattr(
-            response,
-            "usage_metadata",
-            None,
-        )
-
-        prompt_tokens = self._get_optional_int(
-            usage,
-            "prompt_token_count",
-        )
-
-        completion_tokens = self._get_optional_int(
-            usage,
-            "candidates_token_count",
-        )
-
-        thinking_tokens = self._get_optional_int(
-            usage,
-            "thoughts_token_count",
-        )
-
-        total_tokens = self._get_optional_int(
-            usage,
-            "total_token_count",
-        )
+        usage = gemini_provider(self.client).usage(response)
+        prompt_tokens = self._get_optional_int(usage, "prompt")
+        completion_tokens = self._get_optional_int(usage, "completion")
+        thinking_tokens = self._get_optional_int(usage, "thinking")
+        total_tokens = self._get_optional_int(usage, "total")
 
         request_id = getattr(
             response,
@@ -564,47 +544,17 @@ class GenerationService:
     def _map_provider_exception(
         exc: Exception,
     ) -> GenerationError:
-        code = getattr(
-            exc,
-            "code",
-            None,
-        )
-
-        if code is None:
-            code = getattr(
-                exc,
-                "status_code",
-                None,
-            )
-
-        if code == 429:
+        kind, code = GeminiProvider(None).error_kind(exc)
+        if kind == "rate_limit":
             return GenerationRateLimitError(
                 "Generation provider rate limit was exceeded"
             )
-
-        if isinstance(
-            exc,
-            (
-                TimeoutError,
-                httpx.TimeoutException,
-            ),
-        ):
+        if kind == "timeout":
             return GenerationTimeoutError("Generation provider request timed out")
-
-        if isinstance(code, int) and 500 <= code < 600:
+        if kind == "server":
             return GenerationProviderError(
                 f"Generation provider returned server error {code}"
             )
-
-        if isinstance(
-            exc,
-            (
-                ConnectionError,
-                httpx.RequestError,
-            ),
-        ):
-            return GenerationProviderError("Generation provider request failed")
-
         return GenerationProviderError("Generation provider request failed")
 
     @staticmethod
