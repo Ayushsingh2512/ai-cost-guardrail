@@ -8,6 +8,8 @@
 !alembic.ini
 !site/
 !site/**
+!shared/
+!shared/**
 !dashboard/
 !dashboard/**
 !nginx.conf
