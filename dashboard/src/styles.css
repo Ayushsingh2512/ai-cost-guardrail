@@ -259,23 +259,7 @@ kbd { font-size: 11px; color: var(--muted); background: var(--raised); border: 1
 .empty p { color: var(--muted); font-size: 13px; max-width: 290px; }
 .empty .button { margin-top: 7px; }
 
-.login-page { min-height: 100dvh; }
-.login-top { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--line); background: var(--surface); padding-right: 20px; }
-.login-top .brand { padding-block: 13px; }
-.login-main { width: min(calc(100% - 32px), 424px); margin: clamp(37px, 10vh, 100px) auto 36px; }
-.login-intro { display: grid; gap: 9px; margin-bottom: 19px; }
-.login-intro .section-icon { width: 41px; height: 41px; margin-bottom: 3px; }
-.login-intro p { color: var(--muted); }
-.login-panel { padding: 18px; }
-.login-tabs { display: flex; margin-bottom: 15px; }
-.login-tabs button { flex: 1; }
-.login-panel form { display: grid; gap: 14px; }
 .form-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.login-submit { justify-content: space-between; width: 100%; }
-.login-demo { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 11px; }
-.login-demo .button { width: 100%; }
-.login-demo .button svg:last-child { margin-left: auto; }
-
 @media (max-width: 1080px) {
   .shell { grid-template-columns: 192px minmax(0, 1fr); }
   .main { padding-inline: 20px; }

@@ -1,10 +1,5 @@
-export const layers = [
-  ["Auth", "Verify the tenant’s JWT."],
-  ["Rate limit", "Check the tenant’s request rate."],
-  ["Budget reserve", "Hold the estimated cost before the call."],
-  ["Provider call", "Send the approved request to the model."],
-  ["Settle and audit", "Settle the actual cost and log usage."],
-];
+import {layers} from "../../shared/slabs";
+export {layers};
 export const scenarios = [
   {
     name: "Allowed",

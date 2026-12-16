@@ -1,15 +1,9 @@
-import { AlertCircle, Database, ShieldCheck, Copy, Check } from "lucide-react";
+import { AlertCircle, Database, Copy, Check } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "./components/ui/button";
 import { demo } from "./state";
 
-export function Mark() {
-  return (
-    <span className="mark">
-      <ShieldCheck size={21} aria-hidden="true" />
-    </span>
-  );
-}
+export { Mark } from "./mark";
 
 export function PageTitle({
   title,
