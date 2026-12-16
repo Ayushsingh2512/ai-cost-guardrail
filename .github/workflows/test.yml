@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [master]
+    branches: ['**']
   pull_request:
-    branches: [master]
+    branches: ['**']
 
 jobs:
   test:
@@ -61,6 +61,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ai_guardrail
           GEMINI_API_KEY: dummy
+          ENVIRONMENT: development
           JWT_SECRET: ci-secret
           REDIS_URL: redis://localhost:6379
         run: uv run alembic upgrade head
@@ -69,6 +70,7 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ai_guardrail
           GEMINI_API_KEY: dummy
+          ENVIRONMENT: development
           JWT_SECRET: ci-secret
           REDIS_URL: redis://localhost:6379
         run: uv run pytest -q

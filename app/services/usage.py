@@ -39,7 +39,11 @@ class UsageService:
         """
 
         tenant = (
-            db.query(Tenant).filter(Tenant.id == tenant_id).with_for_update().first()
+            db.query(Tenant)
+            .filter(Tenant.id == tenant_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
 
         if tenant is None:
@@ -108,7 +112,11 @@ class UsageService:
         )
 
         tenant = (
-            db.query(Tenant).filter(Tenant.id == tenant_id).with_for_update().first()
+            db.query(Tenant)
+            .filter(Tenant.id == tenant_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
         )
 
         if tenant is None:
@@ -169,6 +177,7 @@ class UsageService:
         tenant = (
             db.query(Tenant)
             .filter(Tenant.id == usage.tenant_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -190,6 +199,16 @@ class UsageService:
         usage.status = "completed"
 
         db.flush()
+        if isinstance(db, Session):
+            from app.alerts import queue
+            from app.hosted import query
+
+            query(
+                db,
+                "UPDATE usage_records SET finalized_at=now() WHERE id=:id",
+                id=usage.id,
+            )
+            queue(db, usage.tenant_id)
 
     def settle_failure(
         self,
@@ -203,6 +222,7 @@ class UsageService:
         tenant = (
             db.query(Tenant)
             .filter(Tenant.id == usage.tenant_id)
+            .populate_existing()
             .with_for_update()
             .first()
         )
@@ -215,6 +235,14 @@ class UsageService:
 
         usage.actual_cost = Decimal(0)
         usage.status = "failed"
+        if isinstance(db, Session):
+            from app.hosted import query
+
+            query(
+                db,
+                "UPDATE usage_records SET finalized_at=now() WHERE id=:id",
+                id=usage.id,
+            )
 
         db.flush()
 

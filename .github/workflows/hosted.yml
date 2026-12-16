@@ -1,0 +1,56 @@
+name: Hosted checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        folder: [site, dashboard]
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run src
+      - run: npm run build
+      - run: npm audit --audit-level=high
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/deps.txt
+      - run: uvx pip-audit -r /tmp/deps.txt
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo zricethezav/gitleaks:latest git --redact .
+  journey:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: guardrail-qa-ci
+      STUB_PROVIDER: 'true'
+      GUARDRAIL_ENV: test
+      STRIPE_PRO: price_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Generate isolated test secrets
+        run: |
+          echo "HOSTED_JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          echo "STRIPE_WEBHOOK=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: docker compose up -d --build
+      - run: curl --retry 60 --retry-all-errors --retry-delay 4 --max-time 15 -fsS http://localhost:8080/readyz
+      - working-directory: dashboard
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test journey.spec.ts
+      - if: always()
+        run: docker compose down

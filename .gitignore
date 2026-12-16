@@ -45,3 +45,13 @@ package.json
 package-lock.json
 neon.ts
 node_modules/
+
+# Dashboard Node project
+!/dashboard/package.json
+!/dashboard/package-lock.json
+!/site/package.json
+!/site/package-lock.json
+
+# Browser test outputs
+dashboard/test-results/
+dashboard/playwright-report/

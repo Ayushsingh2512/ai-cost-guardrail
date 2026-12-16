@@ -4,7 +4,11 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from app.api.dependencies import enforce_rag_guardrails, get_current_user
+from app.api.dependencies import (
+    enforce_rag_guardrails,
+    get_current_user,
+    get_genai_client,
+)
 from app.rag.accounting import RAGBudget
 from app.rag.embeddings import (
     EmbeddingError,
@@ -15,6 +19,7 @@ from app.rag.generation import (
     GenerationError,
     GenerationProviderError,
     GenerationRateLimitError,
+    GenerationService,
     GenerationTimeoutError,
     generation_service,
 )
@@ -32,15 +37,16 @@ router = APIRouter(
 
 
 def get_rag_service(
+    client=Depends(get_genai_client),
     db: Session = Depends(get_db),
 ) -> RAGService:
-    embedder = GeminiEmbedder()
+    embedder = GeminiEmbedder(client=client)
     retriever = Retriever(db=db)
 
     return RAGService(
         embedder=embedder,
         retriever=retriever,
-        generator=generation_service,
+        generator=GenerationService(generation_service.config, client=client),
     )
 
 
@@ -94,14 +100,33 @@ async def rag_query(
     except (EmbeddingRateLimitError, GenerationRateLimitError) as exc:
         raise HTTPException(
             status_code=429,
-            detail=str(exc),
+            detail="Rate limit reached",
         ) from exc
     except GenerationTimeoutError as exc:
         raise HTTPException(
             status_code=504,
-            detail=str(exc),
+            detail="Provider timeout",
         ) from exc
     except GenerationProviderError as exc:
+        # Keep actionable accounting errors without echoing arbitrary provider data.
+        if budget.is_generation_preserved:
+            reason = next(
+                (
+                    field
+                    for field in (
+                        "no usage metadata",
+                        "prompt_tokens",
+                        "completion_tokens",
+                        "thinking_tokens",
+                        "total_tokens",
+                    )
+                    if field in str(exc)
+                ),
+                "invalid token counts",
+            )
+            raise HTTPException(
+                502, f"Incomplete provider accounting ({reason}). Reservation retained."
+            ) from exc
         if "count_prompt_tokens" in str(exc):
             raise HTTPException(
                 status_code=500,
@@ -113,12 +138,12 @@ async def rag_query(
 
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="Provider unavailable",
         ) from exc
     except (EmbeddingError, GenerationError) as exc:
         raise HTTPException(
             status_code=502,
-            detail=str(exc),
+            detail="Provider unavailable",
         ) from exc
 
     return RAGResponse(

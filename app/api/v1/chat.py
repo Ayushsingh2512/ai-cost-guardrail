@@ -159,7 +159,7 @@ async def chat(
             detail="LLM provider request timed out",
         )
 
-    except Exception as e:
+    except Exception:
         circuit_breaker.record_failure()
 
         try:
@@ -179,7 +179,7 @@ async def chat(
 
         raise HTTPException(
             status_code=502,
-            detail=f"Upstream LLM Error: {e!s}",
+            detail="Upstream provider error",
         )
 
     # Gemini successfully responded.
@@ -258,8 +258,8 @@ async def chat(
         "thinking_tokens": thinking_tokens,
         "output_tokens": output_tokens,
         "total_tokens": total_tokens,
-        "reserved_cost": float(usage.reserved_cost),
-        "actual_cost": float(usage.actual_cost),
+        "reserved_cost": str(usage.reserved_cost),
+        "actual_cost": str(usage.actual_cost),
         "status": usage.status,
         "ai_response": response.text,
         "total_spend": round(tenant.current_spend, 6),

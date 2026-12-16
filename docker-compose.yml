@@ -1,54 +1,66 @@
-
+x-service: &service
+  image: guardrail-local-api
+  environment:
+    ENVIRONMENT: ${GUARDRAIL_ENV:-test}
+    DATABASE_URL: postgresql+psycopg://postgres:${LOCAL_DB_PASSWORD:-localdev}@postgres:5432/guardrail
+    REDIS_URL: redis://redis:6379
+    JWT_SECRET: ${HOSTED_JWT_SECRET:?Set HOSTED_JWT_SECRET}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
+    ORIGIN: ${ORIGIN:-http://localhost:8080}
+    STUB_PROVIDER: ${STUB_PROVIDER:-false}
+    STRIPE_SECRET: ${STRIPE_SECRET:-}
+    STRIPE_WEBHOOK: ${STRIPE_WEBHOOK:-}
+    STRIPE_PRO: ${STRIPE_PRO:-}
+    STRIPE_TEAM: ${STRIPE_TEAM:-}
+    GITHUB_ID: ${GITHUB_ID:-}
+    GITHUB_SECRET: ${GITHUB_SECRET:-}
+    SMTP_HOST: ${SMTP_HOST:-}
+    SMTP_USER: ${SMTP_USER:-}
+    SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    MAIL_FROM: ${MAIL_FROM:-}
+    SENTRY_DSN: ${SENTRY_DSN:-}
 services:
-  api:
-    build: .
-    ports:
-      - "8000:8000"
-    env_file:
-      - .env
-
-    environment:
-        DATABASE_URL: postgresql+psycopg://postgres:postgres@postgres:5432/ai_guardrail
-        REDIS_URL:  redis://redis:6379
-    command: sh -c "uv run alembic upgrade head && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-      
-    
-  redis:
-    image: redis:7-alpine
-    container_name: ai-cost-guardrail-redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli","ping"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
   postgres:
     image: pgvector/pgvector:pg17
-    container_name: ai-cost-guardrail-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: ai_guardrail
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:-localdev}
+      POSTGRES_DB: guardrail
+    volumes: [hosted_db:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d ai_guardrail"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
-    restart: unless-stopped
-
+      test: ["CMD","pg_isready","-U","postgres","-d","guardrail"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+  migrate:
+    build: .
+    <<: *service
+    command: ["alembic","upgrade","head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    pull_policy: never
+    <<: *service
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+  alerts:
+    pull_policy: never
+    <<: *service
+    command: ["python","-m","app.alerts"]
+    restart: on-failure
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_SITE_URL: ${ORIGIN:-http://localhost:8080}
+        VITE_REPO_URL: ${VITE_REPO_URL:-https://github.com/Ayushsingh2512/ai-cost-guardrail}
+        VITE_STATUS_URL: ${VITE_STATUS_URL:-}
+        VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on: [api]
 volumes:
-  postgres_data:
+  hosted_db:

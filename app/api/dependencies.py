@@ -1,28 +1,43 @@
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google import genai
 
+from app.core.config import settings
 from app.core.security import verify_access_token
+from app.hosted import actor, control, digest, limits, one, query, unseal
 from app.schemas.chat import ChatRequest
 from app.schemas.rag import RAGRequest
+from app.services.database import get_db
 from app.services.guardrail import RateLimitExceeded, guardrail_service
 from app.services.redis_client import get_redis_client
 
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 RAG_MODEL = "gemini-3-flash-preview"
 RAG_MAX_OUTPUT_TOKENS = 2000
 
 
-def get_genai_client():
-    return genai.Client()
-
-
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security),
+    request: Request,
+    db=Depends(get_db),
+    credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> dict:
     """Extract and verify the JWT from the Authorization header."""
 
+    if credentials is None:
+        if request.headers.get("authorization"):
+            raise HTTPException(401)
+        return actor(request, db)
+    if credentials.credentials.startswith("acg_"):
+        key = one(
+            db,
+            "UPDATE gateway_keys SET last_used=now() WHERE digest=:d RETURNING tenant_id,user_id",
+            d=digest(credentials.credentials),
+        )
+        if not key:
+            raise HTTPException(401)
+        db.commit()
+        return dict(key)
     try:
         payload = verify_access_token(credentials.credentials)
 
@@ -48,6 +63,48 @@ def get_current_user(
             status_code=401,
             detail="Invalid or expired token",
         )
+
+
+async def get_genai_client(
+    request: Request, user=Depends(get_current_user), db=Depends(get_db)
+):
+    t = int(user["tenant_id"])
+    # FastAPI resolves sibling dependencies even when body validation fails.
+    from pydantic import ValidationError
+
+    schema = RAGRequest if request.url.path.endswith("/rag/query") else ChatRequest
+    try:
+        schema.model_validate(await request.json())
+    except (ValidationError, ValueError):
+        raise HTTPException(422, "Invalid gateway request")
+    if not one(db, "SELECT 1 FROM tenants WHERE id=:t", t=t):
+        raise HTTPException(404, f"Tenant {t} not found")
+    row = control(db, t)
+    if not one(
+        db,
+        "SELECT 1 FROM users WHERE id=:u AND tenant_id=:t",
+        u=int(user["user_id"]),
+        t=t,
+    ):
+        raise HTTPException(403)
+    if row.requests >= limits[row.plan]:
+        raise HTTPException(402, "Monthly plan limit reached")
+    if not row.provider:
+        raise HTTPException(400, "Add a Gemini key first")
+    query(db, "UPDATE controls SET requests=requests+1 WHERE tenant_id=:t", t=t)
+    key = unseal(t, row.provider)
+    db.commit()
+    if settings.stub_provider and settings.environment != "production":
+        from app.stub import Stub
+
+        yield Stub()
+        return
+    client = genai.Client(api_key=key)
+    try:
+        yield client
+    finally:
+        await client.aio.aclose()
+        client.close()
 
 
 def _check_guardrails(
