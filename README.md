@@ -2,15 +2,22 @@
 
 [![Tests](https://github.com/Ayushsingh2512/ai-cost-guardrail/actions/workflows/test.yml/badge.svg)](https://github.com/Ayushsingh2512/ai-cost-guardrail/actions/workflows/test.yml)
 
-A backend and system-design learning project for building an **LLM Cost & Guardrail Gateway** — a service that sits between applications and LLM providers and handles the infrastructure around LLM calls: authentication, tenant isolation, rate limiting, budget enforcement, cost accounting, usage auditing, reliability, and retrieval-augmented generation (RAG).
+An open-source FastAPI gateway for metering LLM calls, enforcing per-organisation budgets and auditing usage. The hosted edition includes a public site, a React console, Gemini credentials supplied by each organisation, and monthly plan enforcement.
 
-The goal is not to pretend this is a complete enterprise AI platform. The goal is to build, test, and understand the engineering problems that appear around real LLM workloads.
+**Pre-release.** Start with the [local Compose setup](docs/DEPLOY.md#local-acceptance). The proxy serves the site at `/`, the console at `/app/`, a read-only demo at `/app/demo/` and the API at `/api`. Review [verification results](docs/PHASES.md) and [launch blockers](docs/TODO-BEFORE-LAUNCH.md) before using customer data or accepting payments.
 
 ---
 
-## Dashboard
+## Hosted product
 
-The React gateway console is in [dashboard/](./dashboard/README.md). Its setup guide covers Demo Mode, live API configuration, and the reporting endpoints needed for live budget and usage data.
+See the [plan](docs/PLAN.md), [product decisions](docs/DECISIONS.md), [console](dashboard/README.md) and [incident runbook](docs/RUNBOOK.md).
+
+## Original gateway engineering notes
+
+The sections below describe the original standalone backend. For current routing, environment settings, service startup and deployment, follow [DEPLOY.md](docs/DEPLOY.md).
+
+<details>
+<summary>Standalone architecture and historical development notes</summary>
 
 ## What it does
 
@@ -1345,3 +1352,5 @@ uv run pytest tests/test_eval_pass1.py tests/test_eval_pass1_5.py -v
 ### Generated artifacts
 
 Reports in `evals/results/` are git-ignored. The corpus (`evals/datasets/corpus.py`) and golden dataset (`evals/datasets/rag_golden.jsonl`) are committed.
+
+</details>

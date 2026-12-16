@@ -14,3 +14,22 @@ Kept the scroll scene, deferred WebGL until after paint and added entry points i
 
 ## Phase 4 · Operations
 Added container builds, private services, proxy routing, CI checks, deployment and incident procedures. Compose configuration validated. The full image build and service acceptance run are tracked in Phase 5. Cloud deployment, DNS, secrets, external services and a backup restoration exercise remain operator work.
+
+## Phase 5 · Local acceptance and hardening
+
+Tightened tenant switching and webhook processing, upgraded dependencies, added database connection checks, bound email verification to the signup browser and preloaded fonts. Added an isolated Compose journey to CI.
+
+The final backend run passed 388 tests with 14 warnings. Ruff lint and formatting passed. Gitleaks reported no leaks across 79 commits before the documentation wrap-up.
+
+- Fresh Alembic upgrade to b7128810c002 on disposable PostgreSQL with pgvector. Tests use a separate Redis instance. Both frontend typechecks and builds passed, along with three dashboard Vitest cases and one site case. Local npm and Python dependency audits reported no known vulnerabilities after upgrades. The product branch history was scanned with Gitleaks. The exact historical false positive for Stripe's idempotency parameter is recorded in .gitleaksignore.
+- The local Edge journey exercised signup, console mail verification, provider and gateway keys, a metered stub chat, ledger, a forced quota limit, a signed Stripe subscription fixture with replay, restored access and logout. Keyboard checks covered signup, login and playground focus. Main-page axe checks passed. These checks do not establish WCAG conformance or the time a new customer takes to onboard.
+- Reviewed 28 routes in light and dark at 390 and 1440 pixels. Mobile Lighthouse on local static builds scored Docs 94, Contact 100, Security 99, Privacy 92, Terms 92, DPA 99, Status 100, Changelog 100 and Acceptable Use 100. Pricing and About improved from 76 and 89 to 100 each after font preloading. Home scored 68 initially and 58 on rerun with 3,980 ms total blocking time. Profile 3D startup on physical phones. These single-run measurements varied with machine load.
+
+### Before allowing customer traffic
+
+- Exercise real Stripe sandbox Checkout and Portal, GitHub, SMTP delivery and recovery, Gemini and monitoring. Test duplicate checkout, delayed or conflicting events, cancellation during account deletion and paid recovery. Confirm the five-minute target with new users.
+- Expand endpoint-specific tests and response schemas. Review session replay, role changes, invitations, account erasure and tenant isolation independently. Test concurrent reservations spanning UTC month rollover, provider outage isolation, alert retries after worker interruption and large ledgers. Review application and proxy log redaction in the deployed environment.
+- Run hosted CI, manual assistive technology testing, backup restoration and the remaining [launch checklist](TODO-BEFORE-LAUNCH.md). Local tests use disposable data and no real payments.
+
+### Final Compose run
+The rebuild, migration and readiness probe passed. The proxy returned temporary 502 responses for about two minutes during cold startup. Increased the CI readiness retry window. The final Edge journey passed in 32.1 seconds (50.5 seconds with runner startup). This measures scripted actions with fixtures.

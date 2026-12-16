@@ -46,7 +46,7 @@ jobs:
           echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
           echo "STRIPE_WEBHOOK=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: docker compose up -d --build
-      - run: curl --retry 20 --retry-all-errors --retry-delay 3 -fsS http://localhost:8080/readyz
+      - run: curl --retry 60 --retry-all-errors --retry-delay 4 --max-time 15 -fsS http://localhost:8080/readyz
       - working-directory: dashboard
         run: |
           npm ci
