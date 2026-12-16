@@ -75,7 +75,7 @@ def throttle(key, limit):
         raise HTTPException(429, "Try again in 15 minutes")
 
 
-def challenge(db, account, purpose, background):
+def challenge(db, account, purpose, background, binding=""):
     token = secret()
     query(
         db,
@@ -86,7 +86,7 @@ def challenge(db, account, purpose, background):
     query(
         db,
         "INSERT INTO challenges VALUES(:token,:a,:p,now()+interval '30 minutes')",
-        token=digest(token),
+        token=digest(binding + token),
         a=account.id,
         p=purpose,
     )
@@ -146,7 +146,10 @@ def session(db, response, a, t=None):
 
 @router.post("/auth/signup")
 def signup(
-    body: Credentials, background: BackgroundTasks, db: Session = Depends(get_db)
+    body: Credentials,
+    response: Response,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
 ) -> Message:
     email = body.email.lower()
     throttle(email + ":signup", 4)
@@ -156,14 +159,33 @@ def signup(
         email=email,
         password=hasher.hash(body.password),
     )
+    # A link alone must never activate a password chosen in a different browser.
+    nonce = secret()
+    response.set_cookie(
+        "__Host-signup",
+        nonce,
+        max_age=1800,
+        secure=True,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
     if account:
-        challenge(db, account, "verify", background)
-    return Message()
+        challenge(db, account, "verify", background, nonce + ".")
+    return Message(message="Check your email and open the link in this browser.")
 
 
 @router.post("/auth/verify")
-def verify(body: Token, response: Response, db: Session = Depends(get_db)) -> Selection:
-    a = consume(db, body.token, "verify")
+def verify(
+    body: Token, request: Request, response: Response, db: Session = Depends(get_db)
+) -> Selection:
+    nonce = request.cookies.get("__Host-signup")
+    if not nonce:
+        raise HTTPException(
+            400, "Open the newest link in the browser you signed up with."
+        )
+    a = consume(db, nonce + "." + body.token, "verify")
+    response.delete_cookie("__Host-signup", secure=True, httponly=True, path="/")
     email = query(
         db,
         "UPDATE accounts SET verified=true WHERE id=:a AND NOT verified RETURNING email",

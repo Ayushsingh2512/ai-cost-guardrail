@@ -44,6 +44,21 @@ def register(inbox):
     return client, body, result.json()["tenant_id"]
 
 
+def test_signup_requires_original_browser(inbox):
+    headers = {"Origin": settings.origin, "X-Guardrail": "1"}
+    first, second = [
+        TestClient(app, base_url="https://testserver", headers=headers)
+        for _ in range(2)
+    ]
+    for client in (first, second):
+        body = {"email": secret().lower() + "@example.com", "password": secret()}
+        assert client.post("/api/auth/signup", json=body).status_code == 200
+    link = {"token": inbox[0]}
+    assert second.post("/api/auth/verify", json=link).status_code == 400
+    assert first.post("/api/auth/verify", json=link).status_code == 200
+    assert "__Host-signup" not in first.cookies
+
+
 def test_production_gating():
     client = TestClient(
         create_app(settings.model_copy(update={"environment": "production"}))
