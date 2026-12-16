@@ -28,7 +28,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o /tmp/deps.txt
       - run: uvx pip-audit -r /tmp/deps.txt
-      - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:latest git --redact /repo
+      - run: docker run --rm -v "$PWD:/repo:ro" -w /repo zricethezav/gitleaks:latest git --redact .
   journey:
     runs-on: ubuntu-latest
     env:

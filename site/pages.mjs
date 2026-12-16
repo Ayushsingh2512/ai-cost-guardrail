@@ -2,6 +2,7 @@ import {
   readFileSync as read,
   writeFileSync as write,
   mkdirSync,
+  readdirSync,
 } from "node:fs";
 import sharp from "sharp";
 import { loadEnv } from "vite";
@@ -199,7 +200,18 @@ const pages = {
   ],
 };
 const shell = read("dist/index.html", "utf8");
-const styles = shell.match(/<link[^>]*stylesheet[^>]*>/g).join("");
+const fonts = readdirSync("dist/assets").filter((name) =>
+  /^geist(-mono)?-latin-wght.*woff2$/.test(name),
+);
+const preload = fonts
+  .map(
+    (name) =>
+      '<link rel="preload" href="/assets/' +
+      name +
+      '" as="font" type="font/woff2" crossorigin>',
+  )
+  .join("");
+const styles = preload + shell.match(/<link[^>]*stylesheet[^>]*>/g).join("");
 const links = Object.keys(pages)
   .filter(Boolean)
   .map((p) => link("/" + p + "/", pages[p][0]))
@@ -277,7 +289,9 @@ for (const [path, [title, desc, body]] of Object.entries(pages)) {
       '</div><div class="directory">' +
       links +
       "</div></main></body></html>"
-    : shell.replace(/<title>.*?<\/title>/, meta);
+    : shell
+        .replace("</head>", preload + "</head>")
+        .replace(/<title>.*?<\/title>/, meta);
   write(dir + "/index.html", html);
 }
 write(
