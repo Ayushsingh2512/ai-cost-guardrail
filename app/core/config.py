@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,7 +27,19 @@ class Settings(BaseSettings):
     mail_from: str = ""
     sentry_dsn: str = ""
     stub_provider: bool = False
+    provider_timeout_seconds: int = Field(default=120, ge=1, le=600)
+    reservation_timeout_seconds: int = Field(default=900, ge=61)
+    reservation_sweep_enabled: bool = True
+    reservation_sweep_batch_size: int = Field(default=100, ge=1, le=1000)
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    @model_validator(mode="after")
+    def check_reservation_timeout(self):
+        if self.reservation_timeout_seconds < self.provider_timeout_seconds + 60:
+            raise ValueError(
+                "Reservation timeout must exceed provider timeout by at least 60 seconds"
+            )
+        return self
 
     def check(self):
         if self.environment == "production":

@@ -12,6 +12,10 @@ An open-source FastAPI gateway for metering LLM calls, enforcing per-organisatio
 
 See the [plan](docs/PLAN.md), [product decisions](docs/DECISIONS.md), [console](dashboard/README.md) and [incident runbook](docs/RUNBOOK.md).
 
+Hosted browser sessions use `/api/auth/*`. The console uses organisation-scoped reporting, keys and settings under `/api`, with billing at `/api/billing`, `/api/checkout`, `/api/portal` and `/api/webhook`. Gateway calls at `/api/v1/chat` and `/api/v1/rag/query` accept gateway API keys and legacy JWTs. The standalone FastAPI routes `POST /token` and `POST /tenants/` exist only with `ENVIRONMENT=development`. They are absent in test and production and are outside the Compose proxy's API routing.
+
+See [reservation recovery](docs/RESERVATIONS.md) and the [remaining work by priority](docs/GAPS-PLAN.md).
+
 ## Original gateway engineering notes
 
 The sections below describe the original standalone backend. For current routing, environment settings, service startup and deployment, follow [DEPLOY.md](docs/DEPLOY.md).
@@ -70,7 +74,6 @@ The sections below describe the original standalone backend. For current routing
 - Semantic caching
 - Distributed circuit-breaker state
 - Distributed rate-limit state beyond Redis-backed counters
-- Stale reservation recovery after process failure
 - Advanced observability and tracing
 - Additional LLM providers behind a common provider layer
 
@@ -772,7 +775,6 @@ The suite currently covers the gateway, accounting, guardrails, circuit breaker,
 - [x] Reuse of preflight query token count between reservation and settlement without duplicate count requests
 - [x] Fail-closed handling and error mapping for RAG accounting misconfigurations
 - [x] Automatic reservation release on embedding and generation failure paths
-- [x] 278-test verification suite
 
 ---
 
@@ -786,8 +788,6 @@ The next focus is completing real-dependency validation, failure recovery, and s
 
 ### Reliability
 
-- [ ] Stale reservation cleanup after process failure
-- [ ] Recovery strategy for interrupted reservations
 - [ ] RAG workload hardening and failure-path testing
 
 ### Security
@@ -795,11 +795,11 @@ The next focus is completing real-dependency validation, failure recovery, and s
 - [ ] PII detection
 - [ ] Prompt-injection detection
 - [ ] Secret-leak checks
-- [ ] Harden production authentication and tenant management beyond development tooling
+- [ ] Validate hosted authentication and tenant isolation under production deployment conditions
 
 ### Observability
 
-- [ ] Structured logs
+- [ ] Extend JSON access logs with tenant, duration and cost fields
 - [ ] Metrics
 - [ ] Request tracing
 - [ ] RAG stage-level observability

@@ -113,6 +113,7 @@ class RAGService:
                     query,
                 )
                 budget.reserve_embedding(query_tokens)
+                budget.dispatch_embedding()
 
                 embed_started = time.monotonic()
                 embed_result = await asyncio.to_thread(
@@ -206,6 +207,8 @@ class RAGService:
             generate_started = time.monotonic()
 
             if has_reserved_gen:
+                assert budget is not None
+                budget.dispatch_generation()
                 generation = await self.generator.generate(
                     query,
                     passages,
@@ -223,7 +226,12 @@ class RAGService:
                 # Settle generation reservation using provider usage metadata.
                 # Incomplete or missing usage fails closed: preserves the
                 # reservation to protect tenant budget and raises GenerationProviderError.
-                budget.settle_generation(generation.provider)
+                try:
+                    budget.settle_generation(generation.provider)
+                except GenerationProviderError:
+                    if budget.is_generation_preserved:
+                        budget.record_incomplete_usage()
+                    raise
 
             total_cost = budget.total_cost if budget is not None else Decimal(0)
 

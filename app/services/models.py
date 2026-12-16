@@ -155,6 +155,9 @@ class UsageRecord(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
 
+    dispatched_at: Mapped[datetime | None] = mapped_column(DateTime)
+    reconciliation_reason: Mapped[str | None] = mapped_column(String(40))
+
     request_id: Mapped[str] = mapped_column(
         String,
         nullable=False,

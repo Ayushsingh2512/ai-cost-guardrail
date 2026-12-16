@@ -99,7 +99,9 @@ async def get_genai_client(
 
         yield Stub()
         return
-    client = genai.Client(api_key=key)
+    client = genai.Client(
+        api_key=key, http_options={"timeout": settings.provider_timeout_seconds * 1000}
+    )
     try:
         yield client
     finally:

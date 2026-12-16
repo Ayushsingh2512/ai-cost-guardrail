@@ -127,6 +127,7 @@ async def chat(
     # Call upstream LLM
     # ─────────────────────────────────────
 
+    usage_service.mark_dispatched(db, usage)
     try:
         response = await client.aio.models.generate_content(
             model=request.model,
@@ -189,7 +190,22 @@ async def chat(
     # Extract actual usage
     # ─────────────────────────────────────
 
-    usage_metadata = response.usage_metadata
+    usage_metadata = getattr(response, "usage_metadata", None)
+    for field in ("prompt_token_count", "candidates_token_count"):
+        count = getattr(usage_metadata, field, None)
+        if type(count) is not int or count < 0:
+            usage_service.settle_success(
+                db,
+                usage,
+                usage.reserved_cost,
+                0,
+                0,
+                0,
+                0,
+                reason="incomplete_provider_usage",
+            )
+            db.commit()
+            raise HTTPException(502, "Provider returned incomplete usage metadata")
 
     input_tokens = usage_metadata.prompt_token_count or 0
     thinking_tokens = usage_metadata.thoughts_token_count or 0

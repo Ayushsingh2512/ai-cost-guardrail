@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services.models import Tenant, UsageRecord
@@ -75,6 +76,7 @@ class UsageService:
             reserved_cost=reserved_cost,
             actual_cost=Decimal(0),
             status="reserved",
+            reconciliation_reason="undispatched",
         )
 
         db.add(usage)
@@ -151,6 +153,7 @@ class UsageService:
                 reserved_cost=reservation.reserved_cost,
                 actual_cost=Decimal(0),
                 status="reserved",
+                reconciliation_reason="undispatched",
             )
 
             db.add(usage)
@@ -159,6 +162,28 @@ class UsageService:
         db.flush()
 
         return usage_records
+
+    def lock_reservation(self, db: Session, usage: UsageRecord) -> Tenant | None:
+        # All accounting takes the tenant lock before refreshing the usage row.
+        # A worker holding this lock may have already finalized the reservation.
+        tenant = (
+            db.query(Tenant)
+            .filter(Tenant.id == usage.tenant_id)
+            .populate_existing()
+            .with_for_update()
+            .first()
+        )
+        if tenant is None:
+            raise ValueError("Reservation tenant no longer exists")
+        db.refresh(usage)
+        return tenant if usage.status == "reserved" else None
+
+    def mark_dispatched(self, db: Session, usage: UsageRecord) -> None:
+        if self.lock_reservation(db, usage) is None:
+            raise ValueError("Reservation already finalized")
+        usage.dispatched_at = db.scalar(func.timezone("UTC", func.now()))
+        usage.reconciliation_reason = None
+        db.commit()
 
     def settle_success(
         self,
@@ -169,21 +194,16 @@ class UsageService:
         thinking_tokens: int,
         output_tokens: int,
         total_tokens: int,
+        *,
+        reason: str | None = None,
     ) -> None:
         """
         Replace the temporary reservation with the actual cost.
         """
 
-        tenant = (
-            db.query(Tenant)
-            .filter(Tenant.id == usage.tenant_id)
-            .populate_existing()
-            .with_for_update()
-            .first()
-        )
-
+        tenant = self.lock_reservation(db, usage)
         if tenant is None:
-            raise ValueError(f"Tenant {usage.tenant_id} not found")
+            return
 
         reserved_cost = Decimal(str(usage.reserved_cost))
         refund = reserved_cost - actual_cost
@@ -197,6 +217,7 @@ class UsageService:
         usage.total_tokens = total_tokens
         usage.actual_cost = actual_cost
         usage.status = "completed"
+        usage.reconciliation_reason = reason
 
         db.flush()
         if isinstance(db, Session):
@@ -214,27 +235,23 @@ class UsageService:
         self,
         db: Session,
         usage: UsageRecord,
+        *,
+        reason: str | None = None,
     ) -> None:
         """
         Release the entire reservation after a provider failure.
         """
 
-        tenant = (
-            db.query(Tenant)
-            .filter(Tenant.id == usage.tenant_id)
-            .populate_existing()
-            .with_for_update()
-            .first()
-        )
-
+        tenant = self.lock_reservation(db, usage)
         if tenant is None:
-            raise ValueError(f"Tenant {usage.tenant_id} not found")
+            return
 
         current_spend = Decimal(str(tenant.current_spend))
         tenant.current_spend = current_spend - Decimal(str(usage.reserved_cost))
 
         usage.actual_cost = Decimal(0)
         usage.status = "failed"
+        usage.reconciliation_reason = reason
         if isinstance(db, Session):
             from app.hosted import query
 

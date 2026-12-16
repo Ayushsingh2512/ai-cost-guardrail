@@ -67,6 +67,31 @@ def test_production_gating():
         assert client.post(path).status_code == 404
 
 
+def test_chat_incomplete_usage_charges_reservation(inbox, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.stub import Stub
+
+    async def incomplete(self, **kwargs):
+        return SimpleNamespace(text="Answer without accounting", usage_metadata=None)
+
+    monkeypatch.setattr(Stub, "generate_content", incomplete)
+    client, _, tenant = register(inbox)
+    assert client.put("/api/provider", json={"key": secret()}).status_code == 200
+    response = client.post("/api/v1/chat", json={"message": "hello"})
+    assert response.status_code == 502
+    with SessionLocal() as db:
+        result = query(
+            db,
+            "SELECT status, actual_cost, reserved_cost, reconciliation_reason "
+            "FROM usage_records WHERE tenant_id=:tenant",
+            tenant=tenant,
+        ).one()
+        assert result.status == "completed"
+        assert result.actual_cost == result.reserved_cost > 0
+        assert result.reconciliation_reason == "incomplete_provider_usage"
+
+
 def test_journey(inbox):
     a, body, t = register(inbox)
     b, other, _ = register(inbox)
