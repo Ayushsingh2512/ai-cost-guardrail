@@ -90,6 +90,20 @@ class RAGBudget:
         """Mark the generation reservation to be preserved rather than released on failure."""
         self._preserve_generate_reservation = True
 
+    def dispatch_embedding(self) -> None:
+        assert self._embed_record is not None
+        usage_service.mark_dispatched(self.db, self._embed_record)
+
+    def dispatch_generation(self) -> None:
+        assert self._generate_record is not None
+        usage_service.mark_dispatched(self.db, self._generate_record)
+
+    def record_incomplete_usage(self) -> None:
+        record = self._generate_record
+        if record is not None and usage_service.lock_reservation(self.db, record):
+            record.reconciliation_reason = "incomplete_provider_usage"
+        self.db.commit()
+
     @staticmethod
     def _is_valid_token_count(val: object) -> TypeGuard[int]:
         """Accept only non-Boolean, non-negative integers."""

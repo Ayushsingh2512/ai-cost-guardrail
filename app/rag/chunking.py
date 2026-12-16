@@ -1,6 +1,8 @@
 import re
 from dataclasses import dataclass, field
 
+from app.content_secrets import scrub
+
 _SENTENCE_PATTERN = re.compile(r"(?<=[.!?])\s+")
 
 _SEPARATORS = (
@@ -157,7 +159,8 @@ def chunk_text(
     if overlap >= chunk_size:
         raise ValueError("overlap must be smaller than chunk_size")
 
-    normalized_text = text.strip()
+    # Scrub before splitting so a multi-line credential is matched as a unit.
+    normalized_text = scrub(text).strip()
 
     if not normalized_text:
         return []

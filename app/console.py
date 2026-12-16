@@ -82,10 +82,10 @@ def add(body: Member, user=Depends(owner), db: Session = Depends(get_db)) -> dic
 def remove(uid: int, user=Depends(owner), db: Session = Depends(get_db)) -> dict:
     if not query(
         db,
-        "DELETE FROM memberships WHERE user_id=:u AND tenant_id=:t AND role!='owner'",
+        "DELETE FROM memberships WHERE user_id=:u AND tenant_id=:t AND role!='owner' RETURNING user_id",
         u=uid,
         t=user["tenant_id"],
-    ).rowcount:
+    ).scalar():
         raise HTTPException(404)
     audit(db, user, "member.remove")
     db.commit()

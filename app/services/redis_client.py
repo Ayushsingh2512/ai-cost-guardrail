@@ -1,4 +1,5 @@
 import redis
+from redis.exceptions import RedisError
 
 from app.core.config import settings
 
@@ -12,6 +13,7 @@ def get_redis_client() -> redis.Redis:
             settings.redis_url,
             decode_responses=True,
             socket_connect_timeout=2,
+            socket_timeout=settings.redis_socket_timeout_seconds,
         )
     return _redis_client
 
@@ -20,5 +22,5 @@ def ping_redis() -> bool:
     try:
         client = get_redis_client()
         return client.ping()
-    except redis.exceptions.RedisError:
+    except RedisError:
         return False

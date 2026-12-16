@@ -12,6 +12,11 @@ An open-source FastAPI gateway for metering LLM calls, enforcing per-organisatio
 
 See the [plan](docs/PLAN.md), [product decisions](docs/DECISIONS.md), [console](dashboard/README.md) and [incident runbook](docs/RUNBOOK.md).
 
+Hosted browser sessions use `/api/auth/*`. The console uses organisation-scoped reporting, keys and settings under `/api`, with billing at `/api/billing`, `/api/checkout`, `/api/portal` and `/api/webhook`. Gateway calls at `/api/v1/chat` and `/api/v1/rag/query` accept gateway API keys and legacy JWTs. The standalone FastAPI routes `POST /token` and `POST /tenants/` exist only with `ENVIRONMENT=development`. They are absent in test and production and are outside the Compose proxy's API routing.
+
+See [reservation recovery](docs/RESERVATIONS.md) and the [remaining work by priority](docs/GAPS-PLAN.md).
+Operator settings for [content safety](docs/CONTENT-SAFETY.md) and [telemetry](docs/OBSERVABILITY.md) are documented separately.
+
 ## Original gateway engineering notes
 
 The sections below describe the original standalone backend. For current routing, environment settings, service startup and deployment, follow [DEPLOY.md](docs/DEPLOY.md).
@@ -66,13 +71,8 @@ The sections below describe the original standalone backend. For current routing
 
 ### Intentionally not implemented yet
 
-- PII detection, prompt-injection detection, and secret-leak checks
 - Semantic caching
-- Distributed circuit-breaker state
-- Distributed rate-limit state beyond Redis-backed counters
-- Stale reservation recovery after process failure
-- Advanced observability and tracing
-- Additional LLM providers behind a common provider layer
+- A second LLM provider beyond the Gemini adapter
 
 ---
 
@@ -269,13 +269,7 @@ When a provider returns a successful response but with missing or invalid usage 
 - The embedding `usage_record` is **not** double-released because `release_all()` skips records that are no longer in `"reserved"` status.
 - The generation reservation is **not** released by `release_all()` when the preservation flag is set.
 
-The preserved reservation remains in `"reserved"` status indefinitely. A future sweeper job will be responsible for detecting stale reservations and either recovering them or issuing refunds after operator review. Until that sweeper is implemented, stale records can be identified with:
-
-```sql
-SELECT * FROM usage_records
-WHERE status = 'reserved'
-  AND created_at < now() - interval '1 hour';
-```
+The scheduled recovery pass finalizes expired RAG reservations at the reserved amount when dispatch is possible and records the reconciliation reason. Chat settles incomplete usage at the reserved amount before responding with 502. See [reservation recovery](docs/RESERVATIONS.md).
 
 ---
 
@@ -302,7 +296,7 @@ HALF_OPEN
 
 The circuit breaker includes a single recovery probe when entering `HALF_OPEN`, preventing multiple concurrent requests from independently probing the failing provider.
 
-The current circuit breaker is **per-process in-memory state**. A distributed breaker shared by multiple API instances is future work.
+Hosted Gemini chat uses a shared Redis breaker with a leased recovery probe and in-memory fallback. See [shared limits and circuit state](docs/SHARED-LIMITS.md).
 
 ---
 
@@ -772,7 +766,6 @@ The suite currently covers the gateway, accounting, guardrails, circuit breaker,
 - [x] Reuse of preflight query token count between reservation and settlement without duplicate count requests
 - [x] Fail-closed handling and error mapping for RAG accounting misconfigurations
 - [x] Automatic reservation release on embedding and generation failure paths
-- [x] 278-test verification suite
 
 ---
 
@@ -786,39 +779,22 @@ The next focus is completing real-dependency validation, failure recovery, and s
 
 ### Reliability
 
-- [ ] Stale reservation cleanup after process failure
-- [ ] Recovery strategy for interrupted reservations
-- [ ] RAG workload hardening and failure-path testing
+- [ ] Validate RAG recovery during live provider and database interruptions
 
 ### Security
 
-- [ ] PII detection
-- [ ] Prompt-injection detection
-- [ ] Secret-leak checks
-- [ ] Harden production authentication and tenant management beyond development tooling
-
-### Observability
-
-- [ ] Structured logs
-- [ ] Metrics
-- [ ] Request tracing
-- [ ] RAG stage-level observability
+- [ ] Validate hosted authentication and tenant isolation under production deployment conditions
 
 ### RAG evaluation
 
-- [ ] Retrieval-quality evaluation
-- [ ] Grounding/evidence evaluation
-- [ ] Citation correctness evaluation
-- [ ] Latency and cost evaluation
+- [ ] Freeze settings and run the live held-out evaluation once
+- [ ] Collect human correctness and citation-support labels for live results
 
 ### Scale
 
-- [ ] Benchmark exact vector search before adding ANN indexing
-- [ ] Add HNSW with `vector_cosine_ops` only if benchmarking justifies it
-- [ ] Caching layer
-- [ ] Distributed circuit breaker
-- [ ] Distributed rate-limit architecture where required
-- [ ] Additional provider integration behind a common interface
+- [ ] Validate optional HNSW with production-like tenant distributions before enabling it
+- [ ] Evaluate semantic caching only after equivalence and isolation can be validated
+- [ ] Validate shared Redis protections under deployed traffic and outages
 
 ---
 
@@ -1132,7 +1108,7 @@ The objective is to make correctness boundaries explicit and keep unfinished inf
 
 ## Scope
 
-This is a **backend and system-design learning project**, not an attempt to build a complete enterprise AI platform.
+This section describes the original gateway engineering scope.
 
 The primary focus is everything around the LLM call:
 
@@ -1151,9 +1127,7 @@ PostgreSQL provides durable state, accounting, document metadata, and vector sto
 
 Redis provides fast, ephemeral state such as rate-limit counters.
 
-RAG accounting, caching, multiple providers, distributed rate limiting and breaker state, stale reservation recovery, PII/secret handling, prompt-injection detection, background processing, and advanced observability are being added only when they support the project's learning objectives.
-
-Features that are not necessary for demonstrating the gateway's core engineering concepts will remain future work rather than being added simply to make the project appear larger.
+Use [Next](#next) for open work and [the phase log](docs/PHASES.md) for verified changes.
 
 ---
 
@@ -1258,6 +1232,8 @@ The next major milestone is real-provider/database smoke testing and hardening.
 
 ## RAG Evaluation
 
+See the [evaluation workflow](evals/README.md) for configuration comparisons, human review, optional judging, live smoke and held-out results.
+
 > **Pass 1 (complete):** retrieval metrics (Recall@5), abstention metrics, latency/cost capture, JSON report, deterministic tests.
 > **Pass 1.5 (complete):** corpus hardening with distractors (~50 chunks), ranking metrics (Recall@1, Recall@3, MRR), analytic random-chance references, live-mode runner hardening, dedicated tenant isolation, and live dev baseline smoke test.
 > **Pass 2 (planned):** human-review export/import, answer-correctness labels, citation support labels.
@@ -1317,6 +1293,7 @@ Use `dev` for calibration and baseline smoke runs. Report headline numbers from 
 uv run python -m evals.evaluate_rag \
     --dataset evals/datasets/rag_golden.jsonl \
     --mode deterministic \
+    --split dev \
     --output evals/results/latest.json
 ```
 

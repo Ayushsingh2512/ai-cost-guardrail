@@ -33,3 +33,29 @@ The final backend run passed 388 tests with 14 warnings. Ruff lint and formattin
 
 ### Final Compose run
 The rebuild, migration and readiness probe passed. The proxy returned temporary 502 responses for about two minutes during cold startup. Increased the CI readiness retry window. The final Edge journey passed in 32.1 seconds (50.5 seconds with runner startup). This measures scripted actions with fixtures.
+
+## Gaps P0 · Accounting, content safety and telemetry
+
+Added tenant-serialized reservation recovery, provider-dispatch tracking, credential and PII handling, bounded RAG evidence, injection flags and audit events, protected Prometheus metrics and opt-in OTLP tracing. The smoke runner is manual. Live smoke was not run because no Gemini key was available. Deployment verification against an external metrics or trace collector remains pending. The heuristic matched four of four adversarial fixtures. This is a small regression dataset.
+
+Apply Alembic revision e5cb3cb04088 before upgrading the API and worker. Reservation recovery defaults on, and the hosted provider timeout defaults to 120 seconds per SDK request. Incomplete chat usage now returns 502 with an estimated settlement. The RAG response adds injection and PII category arrays. The evidence framing increments the prompt version to rag-grounded-v2. Credential handling defaults to redact and injection detection defaults to log_only. PII is off by default. See [reservation upgrade instructions](RESERVATIONS.md) and [content settings](CONTENT-SAFETY.md).
+
+The full P0 backend run passed 427 tests. The three focused tenant audit, tenant-specific PII and metrics access checks also passed. Ruff and Pyright on the new modules passed. The repository-wide exploratory Pyright run reported 18 diagnostics, including unresolved imports and existing annotations.
+
+## Gaps P1 · Shared limits and provider boundary
+
+Moved the hosted Gemini chat breaker to Redis with a leased probe and local fallback. Added plan-based tenant and key limits with an atomic Redis operation, and bounded Redis socket calls. Wrapped Gemini SDK operations and usage reporting behind an adapter. Gateway accounting remains synchronous. Alert delivery and stale reservation recovery run in the worker. A second provider and scheduled rollups were deferred because the current scope has no demonstrated need for either.
+
+All 433 backend tests passed, including concurrent Redis admissions and limiter requests, an expired and stale probe, and Redis failure. Ruff and targeted Pyright passed. Both frontend typechecks passed, with the site checked using a fresh dependency tree outside its locked working directory.
+
+The default breaker backend is Redis. Per-key limits now apply to gateway API keys, and paid plans have higher tenant limits. The response shapes are unchanged. No database migration is required. Upgrade gateway instances together as described in SHARED-LIMITS.md.
+
+## Gaps P2 · Evaluation and vector search
+
+Added validated review export and import, separate correctness and citation-support labels, a development-set comparison command and an explicit optional model judge. The deterministic comparison ran both configurations on the same 20 development questions. The review export and judge fixture passed. The live smoke, live judge and frozen test split remain pending.
+
+Exact pgvector search exceeded the 100 ms p95 target on three synthetic corpus sizes. The optional HNSW migration applied on PostgreSQL 17.11 with pgvector 0.8.7. In the paired 10,000-vector run, HNSW achieved 223.462 ms p95 and 91.33% recall at five. Exact search stays the default, and caching is deferred. Apply f0b786da1922 to build the index and review [build settings, benchmark data and the opt-in procedure](VECTOR-BENCHMARK.md). The public API shape is unchanged.
+
+Final backend Pyright passed after small typing fixes in account responses, document extraction and telemetry and returning the affected ID from the existing membership and webhook statements. Both frontend typechecks passed. The trace fixture checks request correlation and rejects exception text in exported span events.
+
+The final backend suite passed all 440 tests with 18 dependency and framework deprecation warnings. Ruff, Compose configuration validation, and redacted secret scans of the earlier gap commits and staged P2 changes passed.

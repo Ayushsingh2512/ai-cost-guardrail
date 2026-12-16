@@ -2,6 +2,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import ClassVar
 
 from app.core.model_registry import MODEL_REGISTRY
+from app.services.provider import GeminiProvider
 
 
 class CostEngine:
@@ -9,7 +10,7 @@ class CostEngine:
 
     EMBEDDING_PRICING: ClassVar[dict[str, dict[str, Decimal]]] = {
         "gemini-embedding-001": {
-            "input_per_1m": Decimal("0.15"),
+            "input_per_1m": GeminiProvider.embedding_price,
         },
     }
 

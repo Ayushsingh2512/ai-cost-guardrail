@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 import fitz  # type: ignore[import-untyped]
 
@@ -39,8 +40,9 @@ def extract_pdf(
     base_metadata = dict(metadata or {})
 
     with fitz.open(path) as document:
-        for page_index, page in enumerate(document):
-            text = page.get_text("text").strip()
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            text = cast(str, page.get_text("text")).strip()
 
             page_metadata = {
                 **base_metadata,

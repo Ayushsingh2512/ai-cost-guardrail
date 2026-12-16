@@ -1,5 +1,6 @@
 import pytest
 
+from app.core.config import settings
 from app.rag.embeddings import EmbeddingConfig
 from app.rag.retriever import Retriever
 from app.services.models import (
@@ -40,7 +41,9 @@ def make_chunk(
     )
 
 
-def test_retriever_returns_nearest_chunks_in_cosine_order(db):
+@pytest.mark.parametrize("search_mode", ["exact", "hnsw"])
+def test_retriever_returns_nearest_chunks_in_cosine_order(db, monkeypatch, search_mode):
+    monkeypatch.setattr(settings, "rag_vector_search", search_mode)
     tenant = Tenant(
         name="Retriever Tenant",
         monthly_budget=100.0,
@@ -93,7 +96,9 @@ def test_retriever_returns_nearest_chunks_in_cosine_order(db):
     assert results[1].text == "Less similar chunk"
 
 
-def test_retriever_isolates_tenants(db):
+@pytest.mark.parametrize("search_mode", ["exact", "hnsw"])
+def test_retriever_isolates_tenants(db, monkeypatch, search_mode):
+    monkeypatch.setattr(settings, "rag_vector_search", search_mode)
     tenant_a = Tenant(
         name="Retriever Tenant A",
         monthly_budget=100.0,
