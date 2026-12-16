@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     reservation_timeout_seconds: int = Field(default=900, ge=61)
     reservation_sweep_enabled: bool = True
     reservation_sweep_batch_size: int = Field(default=100, ge=1, le=1000)
+    content_secret_mode: Literal["off", "log_only", "redact", "block"] = "redact"
+    pii_mode: Literal["off", "flag", "redact", "block"] = "off"
+    pii_tenant_modes: dict[int, Literal["off", "flag", "redact", "block"]] = Field(
+        default_factory=dict
+    )
+    pii_locale: Literal["US", "international"] = "US"
+    rag_injection_mode: Literal["off", "log_only", "block"] = "log_only"
+    rag_passage_max_chars: int = Field(default=4000, ge=100, le=16000)
+    metrics_token: str = ""
+    otlp_traces_endpoint: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")

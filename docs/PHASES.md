@@ -33,3 +33,11 @@ The final backend run passed 388 tests with 14 warnings. Ruff lint and formattin
 
 ### Final Compose run
 The rebuild, migration and readiness probe passed. The proxy returned temporary 502 responses for about two minutes during cold startup. Increased the CI readiness retry window. The final Edge journey passed in 32.1 seconds (50.5 seconds with runner startup). This measures scripted actions with fixtures.
+
+## Gaps P0 · Accounting, content safety and telemetry
+
+Added tenant-serialized reservation recovery, provider-dispatch tracking, credential and PII handling, bounded RAG evidence, injection flags and audit events, protected Prometheus metrics and opt-in OTLP tracing. The smoke runner is manual. Live smoke was not run because no Gemini key was available. Deployment verification against an external metrics or trace collector remains pending. The heuristic matched four of four adversarial fixtures. This is a small regression dataset.
+
+Apply Alembic revision e5cb3cb04088 before upgrading the API and worker. Reservation recovery defaults on, and the hosted provider timeout defaults to 120 seconds per SDK request. Incomplete chat usage now returns 502 with an estimated settlement. The RAG response adds injection and PII category arrays. The evidence framing increments the prompt version to rag-grounded-v2. Credential handling defaults to redact and injection detection defaults to log_only. PII is off by default. See [reservation upgrade instructions](RESERVATIONS.md) and [content settings](CONTENT-SAFETY.md).
+
+The full P0 backend run passed 427 tests. The three focused tenant audit, tenant-specific PII and metrics access checks also passed. Ruff and Pyright on the new modules passed. The repository-wide exploratory Pyright run reported 18 diagnostics, including unresolved imports and existing annotations.

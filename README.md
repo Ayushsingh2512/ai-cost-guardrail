@@ -15,6 +15,7 @@ See the [plan](docs/PLAN.md), [product decisions](docs/DECISIONS.md), [console](
 Hosted browser sessions use `/api/auth/*`. The console uses organisation-scoped reporting, keys and settings under `/api`, with billing at `/api/billing`, `/api/checkout`, `/api/portal` and `/api/webhook`. Gateway calls at `/api/v1/chat` and `/api/v1/rag/query` accept gateway API keys and legacy JWTs. The standalone FastAPI routes `POST /token` and `POST /tenants/` exist only with `ENVIRONMENT=development`. They are absent in test and production and are outside the Compose proxy's API routing.
 
 See [reservation recovery](docs/RESERVATIONS.md) and the [remaining work by priority](docs/GAPS-PLAN.md).
+Operator settings for [content safety](docs/CONTENT-SAFETY.md) and [telemetry](docs/OBSERVABILITY.md) are documented separately.
 
 ## Original gateway engineering notes
 
@@ -70,11 +71,9 @@ The sections below describe the original standalone backend. For current routing
 
 ### Intentionally not implemented yet
 
-- PII detection, prompt-injection detection, and secret-leak checks
 - Semantic caching
 - Distributed circuit-breaker state
 - Distributed rate-limit state beyond Redis-backed counters
-- Advanced observability and tracing
 - Additional LLM providers behind a common provider layer
 
 ---
@@ -272,13 +271,7 @@ When a provider returns a successful response but with missing or invalid usage 
 - The embedding `usage_record` is **not** double-released because `release_all()` skips records that are no longer in `"reserved"` status.
 - The generation reservation is **not** released by `release_all()` when the preservation flag is set.
 
-The preserved reservation remains in `"reserved"` status indefinitely. A future sweeper job will be responsible for detecting stale reservations and either recovering them or issuing refunds after operator review. Until that sweeper is implemented, stale records can be identified with:
-
-```sql
-SELECT * FROM usage_records
-WHERE status = 'reserved'
-  AND created_at < now() - interval '1 hour';
-```
+The scheduled recovery pass finalizes expired RAG reservations at the reserved amount when dispatch is possible and records the reconciliation reason. Chat settles incomplete usage at the reserved amount before responding with 502. See [reservation recovery](docs/RESERVATIONS.md).
 
 ---
 
@@ -792,17 +785,7 @@ The next focus is completing real-dependency validation, failure recovery, and s
 
 ### Security
 
-- [ ] PII detection
-- [ ] Prompt-injection detection
-- [ ] Secret-leak checks
 - [ ] Validate hosted authentication and tenant isolation under production deployment conditions
-
-### Observability
-
-- [ ] Extend JSON access logs with tenant, duration and cost fields
-- [ ] Metrics
-- [ ] Request tracing
-- [ ] RAG stage-level observability
 
 ### RAG evaluation
 
@@ -1132,7 +1115,7 @@ The objective is to make correctness boundaries explicit and keep unfinished inf
 
 ## Scope
 
-This is a **backend and system-design learning project**, not an attempt to build a complete enterprise AI platform.
+This section describes the original gateway engineering scope.
 
 The primary focus is everything around the LLM call:
 
@@ -1151,9 +1134,7 @@ PostgreSQL provides durable state, accounting, document metadata, and vector sto
 
 Redis provides fast, ephemeral state such as rate-limit counters.
 
-RAG accounting, caching, multiple providers, distributed rate limiting and breaker state, stale reservation recovery, PII/secret handling, prompt-injection detection, background processing, and advanced observability are being added only when they support the project's learning objectives.
-
-Features that are not necessary for demonstrating the gateway's core engineering concepts will remain future work rather than being added simply to make the project appear larger.
+Use [Next](#next) for open work and [the phase log](docs/PHASES.md) for verified changes.
 
 ---
 

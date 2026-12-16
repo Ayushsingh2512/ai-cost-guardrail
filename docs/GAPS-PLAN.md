@@ -12,6 +12,8 @@
 | Production routes | Hosted routers are mounted and development routes are gated in app/main.py. | Keep the explicit gate and document the hosted API and proxy routing in README. | Strengthen gating and isolation coverage for changed routes. |
 | Telemetry | app/safety.py emits access events and supports optional Sentry. The pipeline records internal timings. | Add bounded-label metrics, opt-in OpenTelemetry and JSON access fields around gateway stages. | Disabled/protected endpoint, error accounting and trace propagation tests. |
 
+Live smoke status is pending. This environment has no Gemini API key. The supplied runner uses real embeddings and generation for the answered case, real embeddings for empty retrieval, and controlled generation outcomes for blocked, timeout and provider error.
+
 ## P1
 
 | Item | Code today | Design and files | Verification |

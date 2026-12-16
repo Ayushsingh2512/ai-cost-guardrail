@@ -1,15 +1,19 @@
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from google.genai import errors
 from sqlalchemy.orm import Session
 
+from app import telemetry
 from app.api.dependencies import (
     enforce_guardrails,
     get_current_user,
     get_genai_client,
 )
+from app.content_pii import apply_pii
+from app.content_secrets import apply_secret_mode
+from app.core.config import settings
 from app.schemas.chat import ChatRequest
 from app.services.circuit_breaker import circuit_breaker
 from app.services.cost_engine import cost_engine
@@ -22,6 +26,8 @@ router = APIRouter(prefix="/api/v1", tags=["Chat"])
 
 @router.post("/chat")
 async def chat(
+    http_response: Response,
+    http_request: Request,
     request: ChatRequest = Depends(enforce_guardrails),
     current_user: dict = Depends(get_current_user),
     client=Depends(get_genai_client),
@@ -47,15 +53,22 @@ async def chat(
     # ─────────────────────────────────────
 
     request_id = str(uuid4())
+    http_request.state.request_id = request_id
+    message = apply_secret_mode(
+        request.message, settings.content_secret_mode, stage="prompt"
+    )
 
     # ─────────────────────────────────────
     # Calculate reservation
     # ─────────────────────────────────────
 
+    pii_mode = settings.pii_tenant_modes.get(tenant_id, settings.pii_mode)
+    message, pii_flags = apply_pii(message, pii_mode, settings.pii_locale)
+
     try:
         token_count = await client.aio.models.count_tokens(
             model=request.model,
-            contents=request.message,
+            contents=message,
         )
     except (errors.APIError, httpx.RequestError):
         raise HTTPException(
@@ -76,14 +89,15 @@ async def chat(
     # ─────────────────────────────────────
 
     try:
-        usage = usage_service.reserve_budget(
-            db=db,
-            tenant_id=tenant_id,
-            request_id=request_id,
-            model=request.model,
-            user_id=user_id,
-            reserved_cost=reserved_cost,
-        )
+        with telemetry.stage("reserve"):
+            usage = usage_service.reserve_budget(
+                db=db,
+                tenant_id=tenant_id,
+                request_id=request_id,
+                model=request.model,
+                user_id=user_id,
+                reserved_cost=reserved_cost,
+            )
 
         db.commit()
 
@@ -129,13 +143,14 @@ async def chat(
 
     usage_service.mark_dispatched(db, usage)
     try:
-        response = await client.aio.models.generate_content(
-            model=request.model,
-            contents=request.message,
-            config={
-                "max_output_tokens": request.max_tokens,
-            },
-        )
+        with telemetry.stage("generate", provider_call=True):
+            response = await client.aio.models.generate_content(
+                model=request.model,
+                contents=message,
+                config={
+                    "max_output_tokens": request.max_tokens,
+                },
+            )
 
     except httpx.TimeoutException:
         circuit_breaker.record_failure()
@@ -194,16 +209,17 @@ async def chat(
     for field in ("prompt_token_count", "candidates_token_count"):
         count = getattr(usage_metadata, field, None)
         if type(count) is not int or count < 0:
-            usage_service.settle_success(
-                db,
-                usage,
-                usage.reserved_cost,
-                0,
-                0,
-                0,
-                0,
-                reason="incomplete_provider_usage",
-            )
+            with telemetry.stage("settle"):
+                usage_service.settle_success(
+                    db,
+                    usage,
+                    usage.reserved_cost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    reason="incomplete_provider_usage",
+                )
             db.commit()
             raise HTTPException(502, "Provider returned incomplete usage metadata")
 
@@ -222,15 +238,16 @@ async def chat(
     )
 
     try:
-        usage_service.settle_success(
-            db=db,
-            usage=usage,
-            actual_cost=actual_cost,
-            input_tokens=input_tokens,
-            thinking_tokens=thinking_tokens,
-            output_tokens=output_tokens,
-            total_tokens=total_tokens,
-        )
+        with telemetry.stage("settle"):
+            usage_service.settle_success(
+                db=db,
+                usage=usage,
+                actual_cost=actual_cost,
+                input_tokens=input_tokens,
+                thinking_tokens=thinking_tokens,
+                output_tokens=output_tokens,
+                total_tokens=total_tokens,
+            )
 
         db.commit()
 
@@ -265,11 +282,23 @@ async def chat(
     # Return response
     # ─────────────────────────────────────
 
+    http_request.state.cost = str(usage.actual_cost)
+    answer = response.text
+    if answer is not None:
+        answer = apply_secret_mode(
+            answer, settings.content_secret_mode, stage="response"
+        )
+        answer, categories = apply_pii(
+            answer, pii_mode, settings.pii_locale, response=True
+        )
+        pii_flags.update(categories)
+    if pii_flags:
+        http_response.headers["X-PII-Flags"] = ",".join(sorted(pii_flags))
     return {
         "request_id": request_id,
         "tenant_id": tenant_id,
         "user_id": user_id,
-        "received_message": request.message,
+        "received_message": message,
         "input_tokens": input_tokens,
         "thinking_tokens": thinking_tokens,
         "output_tokens": output_tokens,
@@ -277,6 +306,6 @@ async def chat(
         "reserved_cost": str(usage.reserved_cost),
         "actual_cost": str(usage.actual_cost),
         "status": usage.status,
-        "ai_response": response.text,
+        "ai_response": answer,
         "total_spend": round(tenant.current_spend, 6),
     }

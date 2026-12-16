@@ -34,3 +34,5 @@ class RAGResponse(BaseModel):
     embedding_tokens: int | None = None
     request_id: str | None = None
     total_cost: Decimal = Decimal(0)
+    injection_flags: list[str] = Field(default_factory=list)
+    pii_flags: list[str] = Field(default_factory=list)

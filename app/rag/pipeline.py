@@ -3,16 +3,23 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import TYPE_CHECKING, Protocol
 
+from app import telemetry
+from app.content_pii import apply_pii
+from app.content_secrets import apply_secret_mode
+from app.core.config import settings
+from app.hosted import audit
 from app.rag.embeddings import EmbedResult
 from app.rag.generation import (
+    PROMPT_VERSION,
     ContextPassage,
     GenerationProviderError,
     GenerationResult,
 )
+from app.rag.injection import injection_patterns
 
 if TYPE_CHECKING:
     from app.rag.accounting import RAGBudget
@@ -77,6 +84,8 @@ class RAGAnswer:
     embedding_tokens: int | None
     total_cost: Decimal = Decimal(0)
     request_id: str | None = None
+    injection_flags: tuple[str, ...] = ()
+    pii_flags: tuple[str, ...] = ()
 
 
 class RAGService:
@@ -100,6 +109,16 @@ class RAGService:
     ) -> RAGAnswer:
         self._validate_query(query)
         self._validate_top_k(top_k)
+        mode = settings.content_secret_mode
+        injection_mode = settings.rag_injection_mode
+        pii_mode = settings.pii_tenant_modes.get(tenant_id, settings.pii_mode)
+        query_flags = injection_patterns(query) if injection_mode != "off" else set()
+        if query_flags:
+            self._audit_injection(budget, "query", query_flags)
+            if injection_mode == "block":
+                return self._blocked(budget, [], query_flags, None, 0, 0)
+        query = apply_secret_mode(query, mode, stage="prompt")
+        query, pii_flags = apply_pii(query, pii_mode, settings.pii_locale)
 
         try:
             query_tokens: int | None = None
@@ -112,26 +131,30 @@ class RAGService:
                     self.embedder.count_tokens,
                     query,
                 )
-                budget.reserve_embedding(query_tokens)
+                with telemetry.stage("reserve"):
+                    budget.reserve_embedding(query_tokens)
                 budget.dispatch_embedding()
 
                 embed_started = time.monotonic()
-                embed_result = await asyncio.to_thread(
-                    self.embedder.embed_query_with_usage,
-                    query,
-                    precomputed_tokens=query_tokens,
-                )
-                embed_ms = int((time.monotonic() - embed_started) * 1000)
-                vector = embed_result.vector
-                embedding_tokens = query_tokens
-                budget.settle_embedding(query_tokens)
-            else:
-                embed_started = time.monotonic()
-                if hasattr(self.embedder, "embed_query_with_usage"):
+                with telemetry.stage("embed", provider_call=True, rag=True):
                     embed_result = await asyncio.to_thread(
                         self.embedder.embed_query_with_usage,
                         query,
+                        precomputed_tokens=query_tokens,
                     )
+                embed_ms = int((time.monotonic() - embed_started) * 1000)
+                vector = embed_result.vector
+                embedding_tokens = query_tokens
+                with telemetry.stage("settle"):
+                    budget.settle_embedding(query_tokens)
+            else:
+                embed_started = time.monotonic()
+                if hasattr(self.embedder, "embed_query_with_usage"):
+                    with telemetry.stage("embed", provider_call=True, rag=True):
+                        embed_result = await asyncio.to_thread(
+                            self.embedder.embed_query_with_usage,
+                            query,
+                        )
                     vector = embed_result.vector
                     embedding_tokens = embed_result.tokens
                 else:
@@ -145,15 +168,33 @@ class RAGService:
             # Retrieve only after embedding has been settled.
             retrieve_started = time.monotonic()
 
-            passages = await asyncio.to_thread(
-                self.retriever.search,
-                tenant_id=tenant_id,
-                vector=vector,
-                k=top_k,
-                fingerprint=self.embedder.fingerprint,
-            )
+            with telemetry.stage("retrieve", rag=True):
+                passages = await asyncio.to_thread(
+                    self.retriever.search,
+                    tenant_id=tenant_id,
+                    vector=vector,
+                    k=top_k,
+                    fingerprint=self.embedder.fingerprint,
+                )
 
             retrieve_ms = int((time.monotonic() - retrieve_started) * 1000)
+            context_flags = set()
+            sanitized = []
+            for passage in passages:
+                if injection_mode != "off":
+                    context_flags.update(injection_patterns(passage.text))
+                text = apply_secret_mode(passage.text, mode, stage="context")
+                text, categories = apply_pii(text, pii_mode, settings.pii_locale)
+                pii_flags.update(categories)
+                sanitized.append(replace(passage, text=text))
+            flags = query_flags | context_flags
+            if context_flags:
+                self._audit_injection(budget, "context", context_flags)
+                if injection_mode == "block":
+                    return self._blocked(
+                        budget, passages, flags, embedding_tokens, embed_ms, retrieve_ms
+                    )
+            passages = sanitized
 
             has_reserved_gen = False
             prompt: str | None = None
@@ -194,11 +235,12 @@ class RAGService:
                     2000,
                 )
 
-                budget.reserve_generation(
-                    prompt_tokens=prompt_tokens,
-                    max_output_tokens=max_output_tokens,
-                    model=model,
-                )
+                with telemetry.stage("reserve"):
+                    budget.reserve_generation(
+                        prompt_tokens=prompt_tokens,
+                        max_output_tokens=max_output_tokens,
+                        model=model,
+                    )
 
                 has_reserved_gen = True
 
@@ -209,16 +251,22 @@ class RAGService:
             if has_reserved_gen:
                 assert budget is not None
                 budget.dispatch_generation()
-                generation = await self.generator.generate(
-                    query,
-                    passages,
-                    prompt=prompt,
-                )
+                with telemetry.stage(
+                    "generate", provider_call=bool(passages), rag=True
+                ):
+                    generation = await self.generator.generate(
+                        query,
+                        passages,
+                        prompt=prompt,
+                    )
             else:
-                generation = await self.generator.generate(
-                    query,
-                    passages,
-                )
+                with telemetry.stage(
+                    "generate", provider_call=bool(passages), rag=True
+                ):
+                    generation = await self.generator.generate(
+                        query,
+                        passages,
+                    )
 
             generate_ms = int((time.monotonic() - generate_started) * 1000)
 
@@ -227,13 +275,22 @@ class RAGService:
                 # Incomplete or missing usage fails closed: preserves the
                 # reservation to protect tenant budget and raises GenerationProviderError.
                 try:
-                    budget.settle_generation(generation.provider)
+                    with telemetry.stage("settle"):
+                        budget.settle_generation(generation.provider)
                 except GenerationProviderError:
                     if budget.is_generation_preserved:
                         budget.record_incomplete_usage()
                     raise
 
             total_cost = budget.total_cost if budget is not None else Decimal(0)
+
+            if generation.answer is not None:
+                answer = apply_secret_mode(generation.answer, mode, stage="response")
+                answer, categories = apply_pii(
+                    answer, pii_mode, settings.pii_locale, response=True
+                )
+                pii_flags.update(categories)
+                generation = replace(generation, answer=answer)
 
             request_id = budget.request_id if budget is not None else None
 
@@ -248,12 +305,45 @@ class RAGService:
                 embedding_tokens=embedding_tokens,
                 total_cost=total_cost,
                 request_id=request_id,
+                injection_flags=tuple(sorted(flags)),
+                pii_flags=tuple(sorted(pii_flags)),
             )
 
         except Exception:
             if budget is not None:
                 budget.release_all()
             raise
+
+    @staticmethod
+    def _audit_injection(budget: RAGBudget | None, stage: str, flags: set[str]) -> None:
+        if budget is not None:
+            audit(
+                budget.db,
+                {"tenant_id": budget.tenant_id, "account_id": None},
+                "rag.injection." + stage + "." + ",".join(sorted(flags)),
+            )
+            budget.db.commit()
+
+    @staticmethod
+    def _blocked(budget, passages, flags, embedding_tokens, embed_ms, retrieve_ms):
+        return RAGAnswer(
+            generation=GenerationResult(
+                status="blocked",
+                answer=None,
+                citations=[],
+                passages_sent=[],
+                finish_reason="safety",
+                invalid_citation_markers=0,
+                prompt_version=PROMPT_VERSION,
+                provider=None,
+            ),
+            retrieved=[passage.ref for passage in passages],
+            timings_ms={"embed": embed_ms, "retrieve": retrieve_ms, "generate": 0},
+            embedding_tokens=embedding_tokens,
+            total_cost=budget.total_cost if budget is not None else Decimal(0),
+            request_id=budget.request_id if budget is not None else None,
+            injection_flags=tuple(sorted(flags)),
+        )
 
     @staticmethod
     def _validate_query(query: str) -> None:

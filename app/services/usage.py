@@ -6,6 +6,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.services.models import Tenant, UsageRecord
+from app.telemetry import budget_rejections
 
 UsageOperation = Literal["embed", "generate"]
 
@@ -54,6 +55,7 @@ class UsageService:
         monthly_budget = Decimal(str(tenant.monthly_budget))
 
         if current_spend + reserved_cost > monthly_budget:
+            budget_rejections.inc()
             raise BudgetExceededError(
                 f"Request would exceed budget. "
                 f"Spent so far: ${current_spend:.6f}, "
@@ -128,6 +130,7 @@ class UsageService:
         monthly_budget = Decimal(str(tenant.monthly_budget))
 
         if current_spend + total_reserved > monthly_budget:
+            budget_rejections.inc()
             raise BudgetExceededError(
                 f"Request would exceed budget. "
                 f"Spent so far: ${current_spend:.6f}, "

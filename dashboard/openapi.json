@@ -1958,6 +1958,20 @@
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Total Cost",
             "default": "0"
+          },
+          "injection_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Injection Flags"
+          },
+          "pii_flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Pii Flags"
           }
         },
         "type": "object",

@@ -2,6 +2,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google import genai
 
+from app import telemetry
 from app.core.config import settings
 from app.core.security import verify_access_token
 from app.hosted import actor, control, digest, limits, one, query, unseal
@@ -22,6 +23,13 @@ def get_current_user(
     db=Depends(get_db),
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
 ) -> dict:
+    with telemetry.stage("auth"):
+        user = authenticate(request, db, credentials)
+    request.state.tenant_id = int(user["tenant_id"])
+    return user
+
+
+def authenticate(request, db, credentials) -> dict:
     """Extract and verify the JWT from the Authorization header."""
 
     if credentials is None:
@@ -122,12 +130,14 @@ def _check_guardrails(
             max_tokens=max_tokens,
             model=model,
         )
-        guardrail_service.check_rate_limit(
-            redis_client,
-            int(current_user["tenant_id"]),
-        )
+        with telemetry.stage("rate_limit"):
+            guardrail_service.check_rate_limit(
+                redis_client,
+                int(current_user["tenant_id"]),
+            )
 
     except RateLimitExceeded as exc:
+        telemetry.rate_rejections.inc()
         raise HTTPException(
             status_code=429,
             detail=str(exc),

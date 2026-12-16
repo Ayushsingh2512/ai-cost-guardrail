@@ -1,7 +1,7 @@
 from decimal import Decimal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import (
@@ -55,6 +55,7 @@ def get_rag_service(
     response_model=RAGResponse,
 )
 async def rag_query(
+    http_request: Request,
     request: RAGRequest = Depends(enforce_rag_guardrails),
     current_user: dict = Depends(get_current_user),
     rag_service: RAGService = Depends(get_rag_service),
@@ -72,6 +73,7 @@ async def rag_query(
         )
 
     request_id = str(uuid4())
+    http_request.state.request_id = request_id
     budget = RAGBudget(
         db=db,
         tenant_id=tenant_id,
@@ -146,6 +148,7 @@ async def rag_query(
             detail="Provider unavailable",
         ) from exc
 
+    http_request.state.cost = str(getattr(result, "total_cost", Decimal(0)))
     return RAGResponse(
         status=result.generation.status,
         answer=result.generation.answer,
@@ -163,4 +166,6 @@ async def rag_query(
         embedding_tokens=result.embedding_tokens,
         request_id=getattr(result, "request_id", None) or request_id,
         total_cost=getattr(result, "total_cost", Decimal(0)),
+        injection_flags=list(getattr(result, "injection_flags", ())),
+        pii_flags=list(getattr(result, "pii_flags", ())),
     )
