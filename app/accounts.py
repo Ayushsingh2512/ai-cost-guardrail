@@ -70,7 +70,9 @@ def throttle(key, limit):
     cache = get_redis_client()
     key = "auth:" + digest(key)
     with cache.pipeline() as pipe:
-        count, _ = pipe.incr(key).expire(key, 900, nx=True).execute()
+        pipe.incr(key)
+        pipe.expire(key, 900, nx=True)
+        count, _ = pipe.execute()
     if count > limit:
         raise HTTPException(429, "Try again in 15 minutes")
 
@@ -111,7 +113,7 @@ def consume(db, token, purpose):
     return account
 
 
-def session(db, response, a, t=None):
+def session(db, response, a, t=None) -> Selection:
     if t is None:
         t = query(
             db,
@@ -141,7 +143,7 @@ def session(db, response, a, t=None):
             samesite="lax",
             path="/api",
         )
-    return {"tenant_id": t}
+    return Selection(tenant_id=t)
 
 
 @router.post("/auth/signup")

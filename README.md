@@ -72,9 +72,7 @@ The sections below describe the original standalone backend. For current routing
 ### Intentionally not implemented yet
 
 - Semantic caching
-- Distributed circuit-breaker state
-- Distributed rate-limit state beyond Redis-backed counters
-- Additional LLM providers behind a common provider layer
+- A second LLM provider beyond the Gemini adapter
 
 ---
 
@@ -781,7 +779,7 @@ The next focus is completing real-dependency validation, failure recovery, and s
 
 ### Reliability
 
-- [ ] RAG workload hardening and failure-path testing
+- [ ] Validate RAG recovery during live provider and database interruptions
 
 ### Security
 
@@ -789,16 +787,13 @@ The next focus is completing real-dependency validation, failure recovery, and s
 
 ### RAG evaluation
 
-- [ ] Retrieval-quality evaluation
-- [ ] Grounding/evidence evaluation
-- [ ] Citation correctness evaluation
-- [ ] Latency and cost evaluation
+- [ ] Freeze settings and run the live held-out evaluation once
+- [ ] Collect human correctness and citation-support labels for live results
 
 ### Scale
 
-- [ ] Benchmark exact vector search before adding ANN indexing
-- [ ] Add HNSW with `vector_cosine_ops` only if benchmarking justifies it
-- [ ] Caching layer
+- [ ] Validate optional HNSW with production-like tenant distributions before enabling it
+- [ ] Evaluate semantic caching only after equivalence and isolation can be validated
 - [ ] Validate shared Redis protections under deployed traffic and outages
 
 ---
@@ -1237,6 +1232,8 @@ The next major milestone is real-provider/database smoke testing and hardening.
 
 ## RAG Evaluation
 
+See the [evaluation workflow](evals/README.md) for configuration comparisons, human review, optional judging, live smoke and held-out results.
+
 > **Pass 1 (complete):** retrieval metrics (Recall@5), abstention metrics, latency/cost capture, JSON report, deterministic tests.
 > **Pass 1.5 (complete):** corpus hardening with distractors (~50 chunks), ranking metrics (Recall@1, Recall@3, MRR), analytic random-chance references, live-mode runner hardening, dedicated tenant isolation, and live dev baseline smoke test.
 > **Pass 2 (planned):** human-review export/import, answer-correctness labels, citation support labels.
@@ -1296,6 +1293,7 @@ Use `dev` for calibration and baseline smoke runs. Report headline numbers from 
 uv run python -m evals.evaluate_rag \
     --dataset evals/datasets/rag_golden.jsonl \
     --mode deterministic \
+    --split dev \
     --output evals/results/latest.json
 ```
 

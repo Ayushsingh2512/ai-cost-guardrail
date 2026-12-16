@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import json
 import logging
 import re
 import uuid
 from secrets import compare_digest
 from time import perf_counter
+from typing import TYPE_CHECKING, cast
 
 from fastapi import Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -17,18 +20,25 @@ from app.accounts import throttle
 from app.content_secrets import install_log_scrubber
 from app.services.database import get_db
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
-def safe_sentry_event(event, hint):
+    from sentry_sdk._types import Event, Hint
+
+
+def safe_sentry_event(event: Event, hint: Hint) -> Event | None:
     message = event.get("message", "")
     if not isinstance(message, str) or not re.fullmatch(
         r"Gateway failure [0-9a-f-]{36}", message
     ):
         return None
-    return {
-        key: event[key]
+    fields = cast("Mapping[str, object]", event)
+    safe_fields = {
+        key: fields[key]
         for key in ("message", "event_id", "timestamp", "level", "platform")
-        if key in event
+        if key in fields
     }
+    return cast("Event", safe_fields)
 
 
 def install(app, config):

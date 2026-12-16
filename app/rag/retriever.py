@@ -2,15 +2,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.rag.generation import ContextPassage
 from app.services.models import Document, DocumentChunkRecord
 
 
 class Retriever:
-    """Exact tenant-scoped cosine-similarity retrieval using pgvector."""
+    """Tenant-scoped cosine search with optional approximate indexing."""
 
     def __init__(self, db: Session) -> None:
         self._db = db
@@ -49,14 +50,24 @@ class Retriever:
                 DocumentChunkRecord.tenant_id == tenant_id,
                 DocumentChunkRecord.fingerprint == fingerprint,
             )
-            .order_by(distance)
-            .limit(k)
         )
 
         if max_distance is not None:
             statement = statement.where(distance <= max_distance)
 
-        chunks = self._db.scalars(statement).all()
+        if settings.rag_vector_search == "hnsw":
+            self._db.execute(
+                text("SELECT set_config('hnsw.ef_search', :candidates, true)"),
+                {"candidates": str(settings.rag_hnsw_ef_search)},
+            )
+            self._db.execute(text("SET LOCAL hnsw.iterative_scan = 'strict_order'"))
+            chunks = self._db.scalars(statement.order_by(distance).limit(k)).all()
+        else:
+            chunks = []
+        if len(chunks) < k:
+            # Sorting the expression explicitly bypasses ANN when exact mode
+            # is configured or a filtered ANN search finds too few passages.
+            chunks = self._db.scalars(statement.order_by(distance + 0).limit(k)).all()
 
         passages: list[ContextPassage] = []
 

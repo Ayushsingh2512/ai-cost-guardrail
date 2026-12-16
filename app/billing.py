@@ -77,7 +77,7 @@ def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) 
         api_key=key,
     )
     db.commit()
-    return Link(url=session.url)
+    return Link.model_validate({"url": session.url})
 
 
 @router.post("/portal")
@@ -110,9 +110,9 @@ async def webhook(request: Request, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(400)
     if not query(
         db,
-        "INSERT INTO stripe_events(id) VALUES(:id) ON CONFLICT DO NOTHING",
+        "INSERT INTO stripe_events(id) VALUES(:id) ON CONFLICT DO NOTHING RETURNING id",
         id=event["id"],
-    ).rowcount:
+    ).scalar():
         return {"duplicate": True}
     obj = event["data"]["object"]
     kind = event["type"]

@@ -44,6 +44,8 @@ class Settings(BaseSettings):
     pii_locale: Literal["US", "international"] = "US"
     rag_injection_mode: Literal["off", "log_only", "block"] = "log_only"
     rag_passage_max_chars: int = Field(default=4000, ge=100, le=16000)
+    rag_vector_search: Literal["exact", "hnsw"] = "exact"
+    rag_hnsw_ef_search: int = Field(default=300, ge=20, le=1000)
     metrics_token: str = ""
     otlp_traces_endpoint: str = ""
     circuit_breaker_backend: Literal["redis", "memory"] = "redis"

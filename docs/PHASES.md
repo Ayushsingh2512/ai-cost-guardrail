@@ -49,3 +49,13 @@ Moved the hosted Gemini chat breaker to Redis with a leased probe and local fall
 All 433 backend tests passed, including concurrent Redis admissions and limiter requests, an expired and stale probe, and Redis failure. Ruff and targeted Pyright passed. Both frontend typechecks passed, with the site checked using a fresh dependency tree outside its locked working directory.
 
 The default breaker backend is Redis. Per-key limits now apply to gateway API keys, and paid plans have higher tenant limits. The response shapes are unchanged. No database migration is required. Upgrade gateway instances together as described in SHARED-LIMITS.md.
+
+## Gaps P2 · Evaluation and vector search
+
+Added validated review export and import, separate correctness and citation-support labels, a development-set comparison command and an explicit optional model judge. The deterministic comparison ran both configurations on the same 20 development questions. The review export and judge fixture passed. The live smoke, live judge and frozen test split remain pending.
+
+Exact pgvector search exceeded the 100 ms p95 target on three synthetic corpus sizes. The optional HNSW migration applied on PostgreSQL 17.11 with pgvector 0.8.7. In the paired 10,000-vector run, HNSW achieved 223.462 ms p95 and 91.33% recall at five. Exact search stays the default, and caching is deferred. Apply f0b786da1922 to build the index and review [build settings, benchmark data and the opt-in procedure](VECTOR-BENCHMARK.md). The public API shape is unchanged.
+
+Final backend Pyright passed after small typing fixes in account responses, document extraction and telemetry and returning the affected ID from the existing membership and webhook statements. Both frontend typechecks passed. The trace fixture checks request correlation and rejects exception text in exported span events.
+
+The final backend suite passed all 440 tests with 18 dependency and framework deprecation warnings. Ruff, Compose configuration validation, and redacted secret scans of the earlier gap commits and staged P2 changes passed.
