@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import html
 import json
 import secrets
 import smtplib
@@ -8,6 +9,7 @@ from email.message import EmailMessage
 from pathlib import Path
 from typing import Protocol
 
+import httpx
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import text
@@ -113,7 +115,8 @@ class SMTP:
         message["To"] = to
         message["Subject"] = subject
         message.set_content(body)
-        with smtplib.SMTP(settings.smtp_host, 587, timeout=10) as client:
+        message.add_alternative(html_body(body), subtype="html")
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=8) as client:
             client.starttls(context=ssl.create_default_context())
             client.login(settings.smtp_user, settings.smtp_password)
             client.send_message(message)
@@ -122,11 +125,36 @@ class SMTP:
 class DevelopmentMail:
     def send(self, to, subject, body):
         # Deliberate development-only mail sink. Never send this stream to production logs.
-        print(json.dumps({"dev_mail": subject, "body": body}), flush=True)
+        if settings.environment == "development":
+            print(json.dumps({"dev_mail": subject, "body": body}), flush=True)
 
 
 def mailer() -> Mailer:
-    return SMTP() if settings.environment == "production" else DevelopmentMail()
+    if settings.mail_backend == "resend":
+        return Resend()
+    if settings.environment == "production" or settings.mail_backend == "smtp":
+        return SMTP()
+    return DevelopmentMail()
+
+
+def html_body(body):
+    return "<p>" + html.escape(body).replace("\n", "<br>") + "</p>"
+
+
+class Resend:
+    def send(self, to, subject, body):
+        httpx.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": "Bearer " + settings.resend_api_key},
+            json={
+                "from": settings.mail_from,
+                "to": [to],
+                "subject": subject,
+                "text": body,
+                "html": html_body(body),
+            },
+            timeout=8,
+        ).raise_for_status()
 
 
 def create_org(db, account, email, name):

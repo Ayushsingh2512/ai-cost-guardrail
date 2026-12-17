@@ -41,11 +41,14 @@ def deliver():
 
 
 if __name__ == "__main__":
+    from app.email_codes import cleanup
     from app.reservation_sweep import run_once
 
     settings.check()
     while True:
         if settings.reservation_sweep_enabled:
             run_once()
+        with SessionLocal() as db:
+            cleanup(db)
         deliver()
         time.sleep(30)

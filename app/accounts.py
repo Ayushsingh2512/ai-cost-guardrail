@@ -1,8 +1,5 @@
-import base64
-import hashlib
-from urllib.parse import urlencode
+from typing import Literal
 
-import httpx
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from fastapi import (
@@ -13,17 +10,16 @@ from fastapi import (
     Request,
     Response,
 )
-from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
+from app import email_codes as otp
 from app.core.config import settings
 from app.hosted import (
     actor,
     audit,
     create_org,
     digest,
-    mailer,
     one,
     query,
     rows,
@@ -38,20 +34,16 @@ hasher = PasswordHasher()
 dummy = hasher.hash(secret())
 
 
-class Email(BaseModel):
+class Email(otp.Proof):
     email: EmailStr
 
 
 class Credentials(Email):
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=12, max_length=256, repr=False)
 
 
-class Token(BaseModel):
-    token: str = Field(min_length=30, max_length=128)
-
-
-class Reset(Token):
-    password: str = Field(min_length=12, max_length=256)
+class Reset(otp.Code):
+    password: str = Field(min_length=12, max_length=256, repr=False)
 
 
 class Org(BaseModel):
@@ -63,7 +55,7 @@ class Selection(BaseModel):
 
 
 class Message(BaseModel):
-    message: str = "Check your email for the next step."
+    message: str = otp.SENT
 
 
 def throttle(key, limit):
@@ -74,43 +66,9 @@ def throttle(key, limit):
         pipe.expire(key, 900, nx=True)
         count, _ = pipe.execute()
     if count > limit:
-        raise HTTPException(429, "Try again in 15 minutes")
-
-
-def challenge(db, account, purpose, background, binding=""):
-    token = secret()
-    query(
-        db,
-        "DELETE FROM challenges WHERE account_id=:a AND purpose=:p",
-        a=account.id,
-        p=purpose,
-    )
-    query(
-        db,
-        "INSERT INTO challenges VALUES(:token,:a,:p,now()+interval '30 minutes')",
-        token=digest(binding + token),
-        a=account.id,
-        p=purpose,
-    )
-    db.commit()
-    background.add_task(
-        mailer().send,
-        account.email,
-        purpose,
-        settings.origin + "/app/" + purpose + "#" + token,
-    )
-
-
-def consume(db, token, purpose):
-    account = query(
-        db,
-        "DELETE FROM challenges WHERE token=:token AND purpose=:p AND expires>now() RETURNING account_id",
-        token=digest(token),
-        p=purpose,
-    ).scalar()
-    if not account:
-        raise HTTPException(400, "Link expired or already used")
-    return account
+        raise HTTPException(
+            429, "Try again in 15 minutes", headers={"Retry-After": "900"}
+        )
 
 
 def session(db, response, a, t=None) -> Selection:
@@ -149,61 +107,61 @@ def session(db, response, a, t=None) -> Selection:
 @router.post("/auth/signup")
 def signup(
     body: Credentials,
+    request: Request,
     response: Response,
     background: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> Message:
+    if not settings.signup_allowed:
+        raise HTTPException(403, "Registration is closed.")
     email = body.email.lower()
+    otp.check_address(email)
+    otp.check_captcha(request, body.captcha)
     throttle(email + ":signup", 4)
-    account = one(
+    otp.admission(request, email, "verify")
+    account = query(
         db,
-        "INSERT INTO accounts(email,password_hash) VALUES(:email,:password) ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash WHERE NOT accounts.verified RETURNING *",
+        """INSERT INTO accounts(email,password_hash) VALUES(:email,:password)
+    ON CONFLICT(email) DO UPDATE SET password_hash=excluded.password_hash
+    WHERE NOT accounts.verified RETURNING id""",
         email=email,
         password=hasher.hash(body.password),
-    )
-    # A link alone must never activate a password chosen in a different browser.
-    nonce = secret()
-    response.set_cookie(
-        "__Host-signup",
-        nonce,
-        max_age=1800,
-        secure=True,
-        httponly=True,
-        samesite="lax",
-        path="/",
-    )
-    if account:
-        challenge(db, account, "verify", background, nonce + ".")
-    return Message(message="Check your email and open the link in this browser.")
+    ).scalar()
+    otp.event(db, account, "signup")
+    otp.issue(db, response, background, email, "verify", account)
+    return Message()
 
 
 @router.post("/auth/verify")
 def verify(
-    body: Token, request: Request, response: Response, db: Session = Depends(get_db)
+    body: otp.Code, request: Request, response: Response, db: Session = Depends(get_db)
 ) -> Selection:
-    nonce = request.cookies.get("__Host-signup")
-    if not nonce:
-        raise HTTPException(
-            400, "Open the newest link in the browser you signed up with."
-        )
-    a = consume(db, nonce + "." + body.token, "verify")
-    response.delete_cookie("__Host-signup", secure=True, httponly=True, path="/")
+    if not settings.signup_allowed:
+        raise HTTPException(403, "Registration is closed.")
+    row = otp.consume(db, request, response, body.token, "verify")
+    a = row.account_id
     email = query(
         db,
         "UPDATE accounts SET verified=true WHERE id=:a AND NOT verified RETURNING email",
         a=a,
     ).scalar()
     if not email:
-        raise HTTPException(400, "Already verified")
+        raise HTTPException(400, "Code unavailable.")
+    clear(request, db)
+    otp.event(db, a, "signin.signup")
     return session(db, response, a, create_org(db, a, email, "My organisation"))
 
 
 @router.post("/auth/login")
 def login(
-    body: Credentials, response: Response, db: Session = Depends(get_db)
+    body: Credentials,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
 ) -> Selection:
     email = body.email.lower()
-    throttle(email + ":login", 8)
+    otp.limit("login-source", email + ":" + otp.address_ip(request), 8, 900)
+    otp.limit("login-global", "login", 10000, 900)
     account = one(
         db, "SELECT * FROM accounts WHERE email=:email AND verified", email=email
     )
@@ -213,40 +171,92 @@ def login(
             body.password,
         )
     except VerificationError:
+        otp.event(db, account.id if account else None, "signin.password.failed")
+        db.commit()
         raise HTTPException(401, "Invalid credentials")
     if not account or not account.password_hash:
         raise HTTPException(401, "Invalid credentials")
+    clear(request, db)
+    otp.event(db, account.id, "signin.password")
     return session(db, response, account.id)
 
 
 @router.post("/auth/forgot")
 def forgot(
-    body: Email, background: BackgroundTasks, db: Session = Depends(get_db)
+    body: Email,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
 ) -> Message:
     email = body.email.lower()
+    otp.check_captcha(request, body.captcha)
     throttle(email + ":forgot", 4)
-    account = one(
-        db,
-        "SELECT * FROM accounts WHERE email=:email AND verified FOR UPDATE",
-        email=email,
-    )
-    if account:
-        challenge(db, account, "reset", background)
+    otp.admission(request, email, "reset")
+    account = query(
+        db, "SELECT id FROM accounts WHERE email=:email AND verified", email=email
+    ).scalar()
+    otp.issue(db, response, background, email, "reset", account)
+    return Message()
+
+
+@router.post("/auth/resend")
+def resend(
+    body: otp.Proof,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> Message:
+    otp.check_captcha(request, body.captcha)
+    row = otp.pending(db, request, True)
+    if not row:
+        raise HTTPException(400, "Code unavailable. Restart the request.")
+    if (
+        row.purpose not in ("verify", "reset")
+        and actor(request, db)["account_id"] != row.account_id
+    ):
+        raise HTTPException(403)
+    otp.admission(request, row.address, row.purpose)
+    otp.issue(db, response, background, row.address, row.purpose, row.account_id)
     return Message()
 
 
 @router.post("/auth/reset")
-def reset(body: Reset, db: Session = Depends(get_db)) -> Message:
-    a = consume(db, body.token, "reset")
-    query(
+def reset(
+    body: Reset, request: Request, response: Response, db: Session = Depends(get_db)
+) -> Message:
+    row = otp.consume(db, request, response, body.token, "reset")
+    a = row.account_id
+    if not query(
         db,
-        "UPDATE accounts SET password_hash=:password WHERE id=:a",
-        a=a,
+        "UPDATE accounts SET password_hash=:password WHERE id=:a AND email=:email AND verified RETURNING id",
         password=hasher.hash(body.password),
-    )
-    query(db, "DELETE FROM sessions WHERE account_id=:a", a=a)
+        a=a,
+        email=row.address,
+    ).scalar():
+        raise HTTPException(400, "Code unavailable.")
+    revoke_all(db, a)
+    otp.event(db, a, "password.changed")
     db.commit()
     return Message(message="Password updated. Sign in again.")
+
+
+def revoke_all(db, account):
+    query(db, "DELETE FROM sessions WHERE account_id=:a", a=account)
+    query(db, "DELETE FROM email_codes WHERE account_id=:a", a=account)
+
+
+@router.post("/auth/logout-all")
+def logout_all(
+    response: Response, user=Depends(actor), db: Session = Depends(get_db)
+) -> Message:
+    revoke_all(db, user["account_id"])
+    otp.event(db, user["account_id"], "session.logout_all")
+    db.commit()
+    for key in ("access", "refresh"):
+        response.delete_cookie(key, path="/api", secure=True, httponly=True)
+    return Message(message="Signed out on all devices.")
 
 
 def clear(request, db):
@@ -319,83 +329,100 @@ def switch(
     return session(db, response, a, body.tenant_id)
 
 
-@router.get("/auth/github")
-def github():
-    if not settings.github_id:
-        raise HTTPException(503, "GitHub not configured")
-    state, verifier = secret(), secret()
-    get_redis_client().setex("oauth:" + digest(state), 600, verifier)
-    challenge = (
-        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-        .decode()
-        .rstrip("=")
-    )
-    response = RedirectResponse(
-        "https://github.com/login/oauth/authorize?"
-        + urlencode(
-            {
-                "client_id": settings.github_id,
-                "state": state,
-                "scope": "user:email",
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "redirect_uri": settings.origin + "/api/auth/github/callback",
-            }
-        )
-    )
-    response.set_cookie(
-        "oauth", state, max_age=600, secure=True, httponly=True, samesite="lax"
-    )
-    return response
+class Sensitive(otp.Proof):
+    purpose: Literal["reauth", "delete"]
 
 
-@router.get("/auth/github/callback")
-def callback(code: str, state: str, request: Request, db: Session = Depends(get_db)):
-    if not state or request.cookies.get("oauth") != state:
-        raise HTTPException(403)
-    verifier = get_redis_client().getdel("oauth:" + digest(state))
-    if not verifier:
-        raise HTTPException(403)
-    with httpx.Client(timeout=10) as client:
-        token = (
-            client.post(
-                "https://github.com/login/oauth/access_token",
-                data={
-                    "client_id": settings.github_id,
-                    "client_secret": settings.github_secret,
-                    "code": code,
-                    "code_verifier": verifier,
-                    "redirect_uri": settings.origin + "/api/auth/github/callback",
-                },
-                headers={"Accept": "application/json"},
-            )
-            .json()
-            .get("access_token")
-        )
-        if not token:
-            raise HTTPException(401)
-        client.headers["Authorization"] = "Bearer " + token
-        gid = client.get("https://api.github.com/user").raise_for_status().json()["id"]
-        emails = (
-            client.get("https://api.github.com/user/emails").raise_for_status().json()
-        )
-    email = next(
-        (e["email"].lower() for e in emails if e["verified"] and e["primary"]), None
-    )
-    if not email:
-        raise HTTPException(403, "Verified email required")
-    a = query(db, "SELECT id FROM accounts WHERE github_id=:gid", gid=gid).scalar()
-    if not a:
-        a = query(
+class NewAddress(Email, otp.Code):
+    pass
+
+
+@router.post("/auth/confirm")
+def confirm(
+    body: Sensitive,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    user=Depends(actor),
+    db: Session = Depends(get_db),
+) -> Message:
+    otp.check_captcha(request, body.captcha)
+    otp.admission(request, user["email"], body.purpose)
+    otp.issue(db, response, background, user["email"], body.purpose, user["account_id"])
+    return Message()
+
+
+@router.post("/auth/email")
+def new_address(
+    body: NewAddress,
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    user=Depends(actor),
+    db: Session = Depends(get_db),
+) -> Message:
+    address = body.email.lower()
+    otp.check_address(address)
+    otp.check_captcha(request, body.captcha)
+    otp.consume(db, request, response, body.token, "reauth", user["account_id"])
+    otp.admission(request, address, "change")
+    # Check uniqueness only after the recipient proves control of the address.
+    otp.issue(db, response, background, address, "change", user["account_id"])
+    return Message()
+
+
+@router.post("/auth/email/verify")
+def verify_address(
+    body: otp.Code,
+    request: Request,
+    response: Response,
+    user=Depends(actor),
+    db: Session = Depends(get_db),
+) -> Selection:
+    a = user["account_id"]
+    row = otp.consume(db, request, response, body.token, "change", a)
+    from sqlalchemy.exc import IntegrityError
+
+    savepoint = db.begin_nested()
+    try:
+        query(db, "UPDATE accounts SET email=:e WHERE id=:a", e=row.address, a=a)
+        query(
             db,
-            "INSERT INTO accounts(email,github_id,verified) VALUES(:email,:gid,true) ON CONFLICT DO NOTHING RETURNING id",
-            email=email,
-            gid=gid,
-        ).scalar()
-        if not a:
-            raise HTTPException(403, "Use your original sign-in method")
-        create_org(db, a, email, "My organisation")
-    response = RedirectResponse(settings.origin + "/app/onboarding")
-    response.delete_cookie("oauth", secure=True, httponly=True)
-    session(db, response, a)
-    return response
+            "UPDATE users SET email=:e WHERE id IN (SELECT user_id FROM memberships WHERE account_id=:a)",
+            e=row.address,
+            a=a,
+        )
+    except IntegrityError:
+        savepoint.rollback()
+        db.commit()  # Consume the valid code even on address conflicts.
+        raise HTTPException(400, "Unable to change address.")
+    savepoint.commit()
+    revoke_all(db, a)
+    otp.event(db, a, "email.changed")
+    return session(db, response, a, user["tenant_id"])
+
+
+@router.delete("/auth/account")
+def delete_account(
+    body: otp.Code,
+    request: Request,
+    response: Response,
+    user=Depends(actor),
+    db: Session = Depends(get_db),
+) -> Message:
+    a = user["account_id"]
+    otp.consume(db, request, response, body.token, "delete", a)
+    query(db, "SELECT id FROM accounts WHERE id=:a FOR UPDATE", a=a)
+    if one(db, "SELECT 1 FROM memberships WHERE account_id=:a AND role='owner'", a=a):
+        raise HTTPException(400, "Delete your owned organisations first.")
+    query(
+        db,
+        "UPDATE users SET email='removed-'||id||'@invalid.invalid' WHERE id IN (SELECT user_id FROM memberships WHERE account_id=:a)",
+        a=a,
+    )
+    query(db, "DELETE FROM accounts WHERE id=:a", a=a)
+    otp.event(db, a, "account.deleted")
+    db.commit()
+    for key in ("access", "refresh"):
+        response.delete_cookie(key, path="/api", secure=True, httponly=True)
+    return Message(message="Account deleted.")

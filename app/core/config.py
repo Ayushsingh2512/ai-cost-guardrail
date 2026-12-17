@@ -20,6 +20,26 @@ class Settings(BaseSettings):
     generation_temperature: float = 0
     origin: str = "http://localhost"
     encryption_key: str = ""
+    deployment_mode: Literal["hosted", "portfolio"] = "hosted"
+    signup_enabled: bool | None = None
+    otp_secret: str = ""
+    otp_minutes: int = Field(10, ge=1, le=30)
+    otp_cooldown: int = Field(60, ge=1, le=3600)
+    otp_daily_email: int = Field(10, ge=1)
+    otp_daily_ip: int = Field(80, ge=1)
+    otp_daily_global: int = Field(1000, ge=1)
+    unverified_days: int = Field(7, ge=1, le=90)
+    blocked_email_domains: str = ""
+    mail_backend: Literal["auto", "console", "smtp", "resend"] = "auto"
+    smtp_port: int = Field(587, ge=1, le=65535)
+    resend_api_key: str = ""
+    turnstile_enabled: bool = False
+    turnstile_secret: str = ""
+    turnstile_site_key: str = ""
+    google_id: str = ""
+    google_secret: str = ""
+    google_redirect_uri: str = ""
+    github_redirect_uri: str = ""
     github_id: str = ""
     github_secret: str = ""
     stripe_secret: str = ""
@@ -70,21 +90,60 @@ class Settings(BaseSettings):
             )
         return self
 
+    @property
+    def signup_allowed(self) -> bool:
+        if self.signup_enabled is None:
+            return self.deployment_mode != "portfolio"
+        return self.signup_enabled
+
+    def callback(self, provider: str) -> str:
+        return (
+            getattr(self, provider + "_redirect_uri")
+            or self.origin + "/api/auth/" + provider + "/callback"
+        )
+
     def check(self):
+        from urllib.parse import urlsplit
+
+        if self.mail_backend == "console" and self.environment != "development":
+            raise RuntimeError("Console mail requires development")
+        if self.turnstile_enabled and not (
+            self.turnstile_site_key and self.turnstile_secret
+        ):
+            raise RuntimeError("Missing Turnstile configuration")
+        for provider in ("google", "github"):
+            uri = urlsplit(self.callback(provider))
+            if (
+                uri.scheme + "://" + uri.netloc != self.origin
+                or uri.query
+                or uri.fragment
+                or uri.path != "/api/auth/" + provider + "/callback"
+            ):
+                raise RuntimeError(
+                    "OAuth callback must match the configured public origin and route"
+                )
+        if self.environment == "production" and (
+            len(self.otp_secret) < 32 or self.otp_secret == self.jwt_secret
+        ):
+            raise RuntimeError("Set a separate strong OTP secret")
         if self.environment == "production":
             required = [
                 "database_url",
                 "redis_url",
                 "encryption_key",
+                "google_id",
+                "google_secret",
                 "github_id",
                 "github_secret",
                 "stripe_secret",
                 "stripe_webhook",
                 "stripe_pro",
                 "stripe_team",
-                "smtp_host",
-                "smtp_user",
-                "smtp_password",
+                *(
+                    ["resend_api_key"]
+                    if self.mail_backend == "resend"
+                    else ["smtp_host", "smtp_user", "smtp_password"]
+                ),
                 "mail_from",
                 "origin",
             ]

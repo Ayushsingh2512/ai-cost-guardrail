@@ -110,7 +110,7 @@ def install(app, config):
                     ):
                         raise HTTPException(401)
                     raise HTTPException(403, "Invalid request origin")
-            if path.startswith("/api/auth/"):
+            if path.startswith("/api/auth/") and path != "/api/auth/config":
                 throttle(request.client.host if request.client else "unknown", 60)
             if request.method in ("POST", "PUT", "PATCH", "DELETE"):
                 body = bytearray()
@@ -124,7 +124,9 @@ def install(app, config):
                 response = await call_next(request)
                 span.set_attribute("gateway.request_id", request.state.request_id)
         except HTTPException as exc:
-            response = JSONResponse({"detail": exc.detail}, exc.status_code)
+            response = JSONResponse(
+                {"detail": exc.detail}, exc.status_code, headers=exc.headers
+            )
         except Exception:
             if config.sentry_dsn:
                 import sentry_sdk
@@ -174,6 +176,10 @@ def install(app, config):
                 config.stripe_webhook,
                 config.encryption_key,
                 config.github_secret,
+                config.google_secret,
+                config.otp_secret,
+                config.resend_api_key,
+                config.turnstile_secret,
                 config.smtp_password,
                 config.database_url,
                 config.redis_url,

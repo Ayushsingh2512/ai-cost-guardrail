@@ -2,10 +2,11 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, EmailStr, Field, SecretStr
 from sqlalchemy.orm import Session
 
+from app import email_codes as otp
 from app.hosted import (
     actor,
     add_member,
@@ -44,7 +45,7 @@ class Issued(BaseModel):
     key: str
 
 
-class Confirm(BaseModel):
+class Confirm(otp.Code):
     confirm: Literal["DELETE"]
 
 
@@ -312,8 +313,15 @@ def export(user=Depends(owner), db: Session = Depends(get_db)) -> dict:
 
 
 @router.delete("/organisation")
-def destroy(body: Confirm, user=Depends(owner), db: Session = Depends(get_db)) -> dict:
+def destroy(
+    body: Confirm,
+    request: Request,
+    response: Response,
+    user=Depends(owner),
+    db: Session = Depends(get_db),
+) -> dict:
     t = user["tenant_id"]
+    otp.consume(db, request, response, body.token, "delete", user["account_id"])
     if control(db, t).subscription or one(
         db, "SELECT 1 FROM usage_records WHERE tenant_id=:t AND status='reserved'", t=t
     ):

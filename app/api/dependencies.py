@@ -45,7 +45,7 @@ def authenticate(request, db, credentials) -> dict:
     if credentials.credentials.startswith("acg_"):
         key = one(
             db,
-            "UPDATE gateway_keys SET last_used=now() WHERE digest=:d RETURNING tenant_id,user_id,id AS gateway_key_id",
+            "UPDATE gateway_keys SET last_used=now() WHERE digest=:d AND EXISTS (SELECT 1 FROM memberships m JOIN accounts a ON m.account_id=a.id WHERE m.tenant_id=gateway_keys.tenant_id AND m.user_id=gateway_keys.user_id AND a.verified) RETURNING tenant_id,user_id,id AS gateway_key_id",
             d=digest(credentials.credentials),
         )
         if not key:
