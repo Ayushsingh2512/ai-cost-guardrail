@@ -180,9 +180,23 @@ test("first request, isolation, limits and billing replay", async ({
   await page.getByRole("button", { name: "Log out", exact: true }).click();
   await page.waitForURL("**/app/login");
   expect((await page.request.get("/api/me")).status()).toBe(401);
-  await page.getByText("Forgot password?").click();
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByRole("button", { name: "Forgot password" }).click();
+  await page.getByRole("link", { name: "Forgot password?", exact: true }).click();
+  await page.waitForURL("**/app/forgot");
+  await expect(
+    page.getByRole("heading", { name: "Forgot password", exact: true }),
+  ).toBeVisible();
+  const recoveryEmail = page.getByLabel("Email", { exact: true });
+  await recoveryEmail.fill(email);
+  await expect(recoveryEmail).toHaveValue(email);
+  const [recoveryResponse] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/auth/forgot" &&
+        response.request().method() === "POST",
+    ),
+    recoveryEmail.press("Enter"),
+  ]);
+  expect(recoveryResponse.status()).toBe(200);
   await page.waitForURL("**/app/reset");
   await enterCode("reset your password");
   const replacement = randomUUID();
