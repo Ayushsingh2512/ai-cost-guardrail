@@ -1,0 +1,13 @@
+# Test-only override. Never deploy this service entry point.
+services:
+  api:
+    environment:
+      MAIL_BACKEND: console
+      STUB_PROVIDER: "true"
+      GOOGLE_ID: browser-fixture
+      GOOGLE_SECRET: browser-fixture
+      GITHUB_ID: browser-fixture
+      GITHUB_SECRET: browser-fixture
+    volumes:
+      - ./tests/oauth_browser.py:/srv/oauth_browser.py:ro
+    command: ["uvicorn", "oauth_browser:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

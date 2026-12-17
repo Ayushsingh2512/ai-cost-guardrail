@@ -34,7 +34,9 @@ jobs:
     env:
       COMPOSE_PROJECT_NAME: guardrail-qa-ci
       STUB_PROVIDER: 'true'
-      GUARDRAIL_ENV: test
+      AUTH_FIXTURES: 'true'
+      COMPOSE_FILE: docker-compose.yml:docker-compose.auth-test.yml
+      GUARDRAIL_ENV: development
       STRIPE_PRO: price_fixture
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +46,7 @@ jobs:
         run: |
           echo "HOSTED_JWT_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "ENCRYPTION_KEY=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          echo "OTP_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           echo "STRIPE_WEBHOOK=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: docker compose up -d --build
       - run: curl --retry 60 --retry-all-errors --retry-delay 4 --max-time 15 -fsS http://localhost:8080/readyz

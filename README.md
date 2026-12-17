@@ -10,6 +10,10 @@ An open-source FastAPI gateway for metering LLM calls, enforcing per-organisatio
 
 ## Hosted product
 
+Start with the [authentication setup guide](docs/AUTH-SETUP.md) and [design and provider references](docs/AUTH-PLAN.md). Signup and recovery use browser-bound six-digit email codes. The API accepts the code in the token field. Verify in the same browser. GitHub and Google sign-in require registered OAuth applications. Existing accounts link explicitly in Settings, which also offers email changes and logout on all devices. The public demo remains read-only.
+
+Run Alembic through revision aea475c01ac5 before starting the new API or alerts worker. Existing email links expire on upgrade. Test mode suppresses delivery. Local console mail requires explicit development mode. Only use the mock identity provider override in an isolated browser-test stack.
+
 See the [plan](docs/PLAN.md), [product decisions](docs/DECISIONS.md), [console](dashboard/README.md) and [incident runbook](docs/RUNBOOK.md).
 
 Hosted browser sessions use `/api/auth/*`. The console uses organisation-scoped reporting, keys and settings under `/api`, with billing at `/api/billing`, `/api/checkout`, `/api/portal` and `/api/webhook`. Gateway calls at `/api/v1/chat` and `/api/v1/rag/query` accept gateway API keys and legacy JWTs. The standalone FastAPI routes `POST /token` and `POST /tenants/` exist only with `ENVIRONMENT=development`. They are absent in test and production and are outside the Compose proxy's API routing.

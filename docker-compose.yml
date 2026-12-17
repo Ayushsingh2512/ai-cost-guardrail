@@ -1,6 +1,7 @@
 x-service: &service
   image: guardrail-local-api
   environment:
+    FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
     ENVIRONMENT: ${GUARDRAIL_ENV:-test}
     DATABASE_URL: postgresql+psycopg://postgres:${LOCAL_DB_PASSWORD:-localdev}@postgres:5432/guardrail
     REDIS_URL: redis://redis:6379
@@ -12,6 +13,26 @@ x-service: &service
     STRIPE_WEBHOOK: ${STRIPE_WEBHOOK:-}
     STRIPE_PRO: ${STRIPE_PRO:-}
     STRIPE_TEAM: ${STRIPE_TEAM:-}
+    DEPLOYMENT_MODE:
+    OTP_SECRET:
+    OTP_MINUTES:
+    OTP_COOLDOWN:
+    OTP_DAILY_EMAIL:
+    OTP_DAILY_IP:
+    OTP_DAILY_GLOBAL:
+    UNVERIFIED_DAYS:
+    BLOCKED_EMAIL_DOMAINS:
+    GOOGLE_ID:
+    GOOGLE_SECRET:
+    GOOGLE_REDIRECT_URI:
+    GITHUB_REDIRECT_URI:
+    MAIL_BACKEND:
+    SMTP_PORT:
+    RESEND_API_KEY:
+    TURNSTILE_ENABLED:
+    TURNSTILE_SITE_KEY:
+    TURNSTILE_SECRET:
+    SIGNUP_ENABLED:
     GITHUB_ID: ${GITHUB_ID:-}
     GITHUB_SECRET: ${GITHUB_SECRET:-}
     SMTP_HOST: ${SMTP_HOST:-}
