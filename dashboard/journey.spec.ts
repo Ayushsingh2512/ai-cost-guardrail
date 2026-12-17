@@ -19,6 +19,22 @@ test("first request, isolation, limits and billing replay", async ({
 }) => {
   test.setTimeout(300000);
   page.setDefaultTimeout(40000);
+  // Only report fixed route names and timings, never bodies, cookies or query strings.
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      request.method() !== "POST" ||
+      !["/api/auth/signup", "/api/auth/forgot"].includes(path)
+    )
+      return;
+    const start = Date.now();
+    console.log(`POST ${path} started`);
+    void request.response().then((response) => {
+      console.log(
+        `POST ${path} ${response?.status() ?? "failed"} after ${Date.now() - start} ms`,
+      );
+    });
+  });
   const secret = process.env.STRIPE_WEBHOOK;
   if (
     !secret ||

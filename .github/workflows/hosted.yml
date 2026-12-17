@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       COMPOSE_PROJECT_NAME: guardrail-qa-ci
+      COMPOSE_DISABLE_ENV_FILE: '1'
       STUB_PROVIDER: 'true'
       AUTH_FIXTURES: 'true'
       COMPOSE_FILE: docker-compose.yml:docker-compose.auth-test.yml

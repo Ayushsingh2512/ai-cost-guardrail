@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   ArrowRight,
@@ -89,6 +89,7 @@ function githubMark() {
 
 export function Login() {
   const { pathname, search } = useLocation();
+  const navigate = useNavigate();
   const config = useAuthConfig();
   const [captchaVersion, setCaptchaVersion] = useState(0);
   const providerError: Record<string, string> = {
@@ -148,7 +149,8 @@ export function Login() {
       const response = await api.post("/auth/" + mode, data);
       if (signup || mode === "forgot") {
         markSent(config?.cooldown);
-        location.replace(signup ? "/app/verify" : "/app/reset");
+        // Both code screens are already loaded. Avoid a second document load.
+        navigate(signup ? "/verify" : "/reset", { replace: true });
         return;
       }
       if (mode === "verify" || login) {

@@ -41,7 +41,12 @@ test("signup checks only the minimum length", async ({ page }) => {
     "true",
   );
 });
-for (const reason of ["no WebGL", "failed import", "reduced motion"]) {
+for (const reason of [
+  "no WebGL",
+  "failed import",
+  "reduced motion",
+  "software WebGL",
+]) {
   test("submission survives " + reason, async ({ page }) => {
     let requested = false;
     if (reason === "no WebGL")
@@ -50,14 +55,17 @@ for (const reason of ["no WebGL", "failed import", "reduced motion"]) {
       });
     if (reason === "reduced motion")
       await page.emulateMedia({ reducedMotion: "reduce" });
-    if (reason === "failed import") {
-      await page.addInitScript(() => {
+    if (reason === "failed import" || reason === "software WebGL") {
+      await page.addInitScript((software) => {
         Object.defineProperty(navigator, "hardwareConcurrency", { value: 8 });
         Object.defineProperty(navigator, "deviceMemory", { value: 8 });
         Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
-          value: () => ({}),
+          value: () => ({
+            getExtension: () => null,
+            getParameter: () => (software ? "ANGLE (SwiftShader)" : "GPU"),
+          }),
         });
-      });
+      }, reason === "software WebGL");
     }
     await page.route("**/auth-scene*", (route) => {
       requested = true;

@@ -186,8 +186,23 @@ export function AuthPanel({ reaction }: { reaction: RefObject<Reaction> }) {
             alpha: true,
             antialias: true,
             powerPreference: "low-power",
+            failIfMajorPerformanceCaveat: true,
           });
           if (!gl) return;
+          // Some browsers allow software WebGL even with the caveat flag.
+          // Keep the static stack instead of competing with the form for CPU.
+          const info = gl.getExtension("WEBGL_debug_renderer_info");
+          const renderer = gl.getParameter(
+            info?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER,
+          );
+          if (
+            /swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render/i.test(
+              renderer,
+            )
+          ) {
+            gl.getExtension("WEBGL_lose_context")?.loseContext();
+            return;
+          }
           const { mount } = await import("./auth-scene").catch((error) => {
             gl.getExtension("WEBGL_lose_context")?.loseContext();
             throw error;
