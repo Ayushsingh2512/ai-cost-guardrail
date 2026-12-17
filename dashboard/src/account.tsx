@@ -18,6 +18,13 @@ import { api, describeError } from "./api";
 import { Mark } from "./mark";
 import { usePreferences } from "./state";
 import { AuthPanel, type Reaction } from "./auth-panel";
+import {
+  Captcha,
+  CodeField,
+  Resend,
+  markSent,
+  useAuthConfig,
+} from "./verification";
 import "./auth.css";
 
 const pages: Record<string, [string, string]> = {
@@ -28,7 +35,7 @@ const pages: Record<string, [string, string]> = {
   ],
   forgot: [
     "Forgot password",
-    "Enter your email to request a password reset link.",
+    "Enter your email to request a password reset code.",
   ],
   reset: ["Reset password", "Choose a new password for your account."],
   verify: [
@@ -56,6 +63,7 @@ export function Theme({ compact = false }: { compact?: boolean }) {
 
 function validation(field: HTMLInputElement) {
   if (field.validity.valid) return "";
+  if (field.name === "token") return "Enter the six-digit code.";
   if (field.name === "email")
     return field.validity.valueMissing
       ? "Enter your email address."
@@ -80,7 +88,16 @@ function githubMark() {
 }
 
 export function Login() {
-  const { pathname, hash, search } = useLocation();
+  const { pathname, search } = useLocation();
+  const config = useAuthConfig();
+  const [captchaVersion, setCaptchaVersion] = useState(0);
+  const providerError: Record<string, string> = {
+    denied: "Sign-in was cancelled. Try again when ready.",
+    unverified: "Your provider must confirm a verified primary email first.",
+    unavailable:
+      "Provider sign-in is unavailable. Try again or sign in with email.",
+    link: "Use your original sign-in method, then link this provider in Settings.",
+  };
   const mode = pathname.slice(1);
   const [title, subtitle] =
     pages[mode.toLowerCase().replace(/\/$/, "")] ?? pages.login;
@@ -89,7 +106,9 @@ export function Login() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(
-    search.includes("expired") ? "Your session expired. Sign in again." : "",
+    search.includes("expired")
+      ? "Your session expired. Sign in again."
+      : (providerError[new URLSearchParams(search).get("oauth") ?? ""] ?? ""),
   );
   const [offline, setOffline] = useState(false);
   const [shown, setShown] = useState(false);
@@ -112,6 +131,12 @@ export function Login() {
     if (!form.checkValidity()) {
       for (const field of form.querySelectorAll("input:invalid"))
         check(field as HTMLInputElement);
+      if (
+        !form.elements.namedItem("token") ||
+        form.querySelector("#otp:invalid") === null
+      )
+        setError("");
+      else setError("Enter the six-digit code.");
       form.querySelector<HTMLInputElement>("input:invalid")?.focus();
       return;
     }
@@ -121,6 +146,11 @@ export function Login() {
     const data = Object.fromEntries(new FormData(form));
     try {
       const response = await api.post("/auth/" + mode, data);
+      if (signup || mode === "forgot") {
+        markSent(config?.cooldown);
+        location.replace(signup ? "/app/verify" : "/app/reset");
+        return;
+      }
       if (mode === "verify" || login) {
         if (login && reaction.current.ready) {
           reaction.current.success = performance.now();
@@ -131,6 +161,7 @@ export function Login() {
       }
       setMessage(response.data.message);
     } catch (err) {
+      setCaptchaVersion((v) => v + 1);
       const failure = describeError(err);
       let text = failure.text;
       if (axios.isAxiosError(err)) {
@@ -149,6 +180,13 @@ export function Login() {
         if (login && status === 401)
           text += " If you just signed up, verify your email first.";
       }
+      if (mode === "verify" || mode === "reset") {
+        const field = form.querySelector<HTMLInputElement>("#otp");
+        if (field && !failure.offline) {
+          field.value = "";
+          field.focus();
+        }
+      }
       if (login) reaction.current.failed = performance.now();
       setError(text);
       setOffline(failure.offline);
@@ -160,13 +198,24 @@ export function Login() {
       <main className="auth-main">
         <div className="auth-content">
           <h1>{title}</h1>
-          {message ? (
+          {signup && config?.signup === false ? (
+            <p role="status" className="auth-status">
+              Registration is closed.{" "}
+              <a className="link" href="/app/demo/">
+                Try the live demo
+              </a>
+            </p>
+          ) : message ? (
             <p className="auth-status" role="status">
               {message}
             </p>
           ) : (
             <>
-              <p className="auth-sub">{subtitle}</p>
+              <p className="auth-sub">
+                {mode === "verify" || mode === "reset"
+                  ? "Check your email. If the address is eligible, a code was sent."
+                  : subtitle}
+              </p>
               <form noValidate onSubmit={submit}>
                 {(login || signup || mode === "forgot") && (
                   <div>
@@ -202,7 +251,7 @@ export function Login() {
                   </div>
                 )}
                 {["reset", "verify"].includes(mode) && (
-                  <input type="hidden" name="token" value={hash.slice(1)} />
+                  <CodeField auto={mode === "verify"} />
                 )}
                 {(login || signup || mode === "reset") && (
                   <div>
@@ -266,6 +315,9 @@ export function Login() {
                     )}
                   </div>
                 )}
+                {(signup || mode === "forgot") && (
+                  <Captcha key={captchaVersion} sitekey={config?.captcha} />
+                )}
                 {error && (
                   <div role="alert">
                     {error} {offline && <button type="submit">Retry</button>}
@@ -289,6 +341,9 @@ export function Login() {
                   )}
                 </button>
               </form>
+              {(mode === "verify" || mode === "reset") && (
+                <Resend waiting={busy} />
+              )}
               {login && (
                 <a className="auth-action auth-demo" href="/app/demo/">
                   <MonitorPlay size={19} />
@@ -298,12 +353,43 @@ export function Login() {
               {(login || signup) && (
                 <>
                   <div className="auth-divider">or</div>
-                  <a
-                    className="auth-action auth-github"
-                    href="/api/auth/github"
-                  >
-                    {githubMark()}Continue with GitHub
-                  </a>
+                  {config?.providers.includes("google") ? (
+                    <a
+                      href="/api/auth/google"
+                      className="auth-action auth-github"
+                    >
+                      <strong aria-hidden="true">G</strong> Continue with Google
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="auth-action auth-github"
+                      disabled
+                    >
+                      Continue with Google
+                    </button>
+                  )}
+                  {config?.providers.includes("github") ? (
+                    <a
+                      className="auth-action auth-github"
+                      href="/api/auth/github"
+                    >
+                      {githubMark()}Continue with GitHub
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="auth-action auth-github"
+                      disabled
+                    >
+                      {githubMark()}Continue with GitHub
+                    </button>
+                  )}
+                  {config && config.providers.length < 2 && (
+                    <p className="auth-hint">
+                      Unavailable providers need setup on this server.
+                    </p>
+                  )}
                 </>
               )}
             </>
@@ -311,7 +397,9 @@ export function Login() {
           <nav aria-label="Account options">
             {login ? (
               <>
-                <Link to="/signup">Create account</Link>
+                {config?.signup !== false && (
+                  <Link to="/signup">Create account</Link>
+                )}
                 <Link to="/forgot">Forgot password?</Link>
               </>
             ) : (

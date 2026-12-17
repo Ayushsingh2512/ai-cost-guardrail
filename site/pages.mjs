@@ -165,7 +165,7 @@ const pages = {
     draft +
       section(
         "Data and purpose",
-        "Account email, membership, session identifiers and security events support authentication and administration. Usage metadata supports accounting. GitHub supplies verified email and identity when selected. Stripe processes payments. Transactional mail delivers access links and alerts.",
+        "Account email, membership, session identifiers and security events support authentication and administration. Usage metadata supports accounting. Google or GitHub supplies a verified email and provider user ID when selected. We use them to authenticate and link sign-in methods. Verification events help detect abuse. IP addresses support rate limiting and optional Cloudflare Turnstile checks. Pending accounts are removed after seven days by default. Stripe processes payments. Transactional mail delivers one-time codes and alerts.",
       ) +
       section(
         "Content",

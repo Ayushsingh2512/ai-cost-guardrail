@@ -1,3 +1,4 @@
+import { SecuritySettings, DeleteChallenge } from "./security-settings";
 import { useState, useEffect, type FormEvent } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import { Button } from "./components/ui/button";
@@ -422,6 +423,7 @@ export function Workspace({ id, name }: { id: string; name: string }) {
                     Log out
                   </Button>
                 </section>
+                <SecuritySettings owner={owner} />
                 {owner && (
                   <section className="panel form-body">
                     <h2>Organisation data</h2>
@@ -432,6 +434,7 @@ export function Workspace({ id, name }: { id: string; name: string }) {
                     >
                       Export data
                     </a>
+                    <DeleteChallenge />
                     <form
                       className="grid gap-3"
                       name="delete"
@@ -441,6 +444,16 @@ export function Workspace({ id, name }: { id: string; name: string }) {
                         Type DELETE to permanently erase this organisation and
                         your account if this is your last membership
                         <input required name="confirm" pattern="DELETE" />
+                      </label>
+                      <label className="field">
+                        Verification code
+                        <input
+                          name="token"
+                          pattern="[0-9]{6}"
+                          autoComplete="one-time-code"
+                          inputMode="numeric"
+                          required
+                        />
                       </label>
                       <Button type="submit">Delete organisation</Button>
                     </form>

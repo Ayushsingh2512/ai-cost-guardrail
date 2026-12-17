@@ -420,3 +420,35 @@
     transition: none !important;
   }
 }
+
+.otp {
+  display: block;
+  width: 100%;
+  padding: 12px 0 12px 0.42em;
+  text-align: center;
+  font:
+    550 28px "Geist Mono Variable",
+    monospace;
+  letter-spacing: 0.42em;
+  border: 1px solid var(--line-control);
+  border-radius: 9px;
+  background: var(--control, var(--canvas));
+  color: var(--text);
+}
+.resend {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+}
+.resend .link {
+  justify-self: start;
+  min-height: 44px;
+}
+.resend button:disabled,
+.auth-github:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.auth-github + .auth-github {
+  margin-top: 10px;
+}
