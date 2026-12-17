@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 
-const origin = "http://localhost:8080";
+const origin = process.env.AUTH_TEST_URL ?? "http://localhost:8080";
 const compose = (...args: string[]) =>
   execFileSync("docker", ["compose", ...args], {
     cwd: "..",
@@ -43,27 +43,51 @@ test("first request, isolation, limits and billing replay", async ({
   await page.keyboard.press("Tab");
   await page.keyboard.type(password);
   await page.keyboard.press("Enter");
-  await page.getByText(/Check your email/).waitFor();
-  let verify = "";
-  await expect
-    .poll(() => {
-      const logs = compose("logs", "--no-color", "--tail", "50", "api");
-      verify =
-        Array.from(
-          logs.matchAll(/http:\/\/localhost:8080\/app\/verify#[\w-]+/g),
-        ).at(-1)?.[0] ?? "";
-      return Boolean(verify);
-    })
-    .toBe(true);
-  await page.goto(verify);
-  await page.getByRole("button", { name: "Verify email" }).click();
+  async function enterCode(action: string) {
+    await page
+      .getByText(/Check your email/)
+      .first()
+      .waitFor();
+    let code = "";
+    await expect
+      .poll(
+        () => {
+          const logs = compose("logs", "--no-color", "--tail", "100", "api");
+          const marker = action + ": ";
+          const line = logs
+            .split("\n")
+            .filter((line) => line.includes(marker))
+            .at(-1);
+          code =
+            line
+              ?.split(marker)
+              .at(-1)
+              ?.match(/^\d{6}/)?.[0] ?? "";
+          return Boolean(code);
+        },
+        { timeout: 30000 },
+      )
+      .toBe(true);
+    await page.getByLabel("Verification code", { exact: true }).focus();
+    await page.keyboard.insertText(code);
+  }
+  await page.waitForURL("**/app/verify");
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /Resend code in/ }),
+  ).toBeDisabled();
+  await enterCode("verify your account");
   await page.getByLabel("Gemini API key").fill(randomUUID());
   await page.getByRole("button", { name: "Save provider key" }).click();
   await page.getByRole("button", { name: "Create API key" }).click();
   await page.getByRole("button", { name: "Send test request" }).click();
   await page.getByText(/Completed ·/).waitFor();
   await page.getByText("View usage ledger").click();
-  await page.locator("tbody").getByText("Completed", { exact: true }).first().waitFor();
+  await page
+    .locator("tbody")
+    .getByText("Completed", { exact: true })
+    .first()
+    .waitFor();
   await audit();
   const me = await (await page.request.get("/api/me")).json();
   const t = Number(me.tenant_id);
@@ -121,7 +145,7 @@ test("first request, isolation, limits and billing replay", async ({
   await page.goto("/app/billing");
   await page.getByText("Pro · active").waitFor();
   await page.goto("/app/settings");
-  await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
   await page.waitForURL("**/app/login");
   await page.getByLabel("Email").focus();
   await page.keyboard.type(email);
@@ -137,8 +161,61 @@ test("first request, isolation, limits and billing replay", async ({
   await expect(page.getByText("Use example question")).toBeFocused();
   await audit();
   await page.goto("/app/settings");
-  await page.getByRole("button", { name: "Log out" }).click();
+  await page.getByRole("button", { name: "Log out", exact: true }).click();
   await page.waitForURL("**/app/login");
   expect((await page.request.get("/api/me")).status()).toBe(401);
+  await page.getByText("Forgot password?").click();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByRole("button", { name: "Forgot password" }).click();
+  await page.waitForURL("**/app/reset");
+  await enterCode("reset your password");
+  const replacement = randomUUID();
+  await page.getByLabel("Password", { exact: true }).fill(replacement);
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await page.getByText("Password updated.", { exact: false }).waitFor();
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Email", { exact: true }).fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(replacement);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByText("Monthly budget", { exact: true }).waitFor();
 });
 
+for (const provider of ["google", "github"]) {
+  test(
+    provider +
+      " mock provider consent, unverified email and successful sign-in",
+    async ({ page }) => {
+      test.skip(
+        process.env.AUTH_FIXTURES !== "true",
+        "Requires the isolated oauth_browser service",
+      );
+      test.setTimeout(120000);
+      const label = provider === "google" ? "Google" : "GitHub";
+      await page.goto("/app/login");
+      const begin = async (choice: string) => {
+        await page
+          .getByRole("link", { name: "Continue with " + label })
+          .click();
+        await page.getByRole("link", { name: choice, exact: true }).click();
+      };
+      await begin("denied");
+      await expect(page.getByRole("alert")).toContainText("cancelled");
+      await begin("reject");
+      await expect(page.getByRole("alert")).toContainText("verified primary");
+      await begin("accept");
+      await page.waitForURL("**/app/onboarding");
+      await page.goto("/app/settings");
+      await expect(
+        page.getByRole("button", { name: "Unlink " + label }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Log out of all devices" })
+        .click();
+      await page.waitForURL("**/app/login");
+      expect((await page.request.get("/api/me")).status()).toBe(401);
+    },
+  );
+}

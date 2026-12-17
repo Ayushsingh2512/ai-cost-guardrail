@@ -115,3 +115,47 @@ for (const mode of ["login", "signup", "forgot", "reset", "verify"]) {
     }
   });
 }
+
+test("verification code supports paste, error feedback, cooldown and resend", async ({
+  page,
+}) => {
+  let attempts = 0;
+  await page.route("**/api/auth/config", (route) =>
+    route.fulfill({
+      json: {
+        providers: [],
+        captcha: "",
+        cooldown: 60,
+        signup: true,
+        pending: "verify",
+      },
+    }),
+  );
+  await page.route("**/api/auth/verify", (route) => {
+    attempts++;
+    return route.fulfill({
+      status: 400,
+      json: { detail: "Incorrect code. Try again." },
+    });
+  });
+  await page.route("**/api/auth/resend", (route) =>
+    route.fulfill({ json: { message: "Check your email." } }),
+  );
+  await page.goto("/app/verify");
+  const field = page.getByLabel("Verification code", { exact: true });
+  await field.focus();
+  await page.keyboard.insertText(
+    String(Math.floor(Math.random() * 900000) + 100000),
+  );
+  await expect(page.getByRole("alert")).toContainText("Incorrect code");
+  expect(attempts).toBe(1);
+  await expect(field).toHaveValue("");
+  await page.getByRole("button", { name: "Resend code", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /Resend code in/ }),
+  ).toBeDisabled();
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: /Resend code in/ }),
+  ).toBeDisabled();
+});

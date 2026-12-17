@@ -19,7 +19,7 @@ def inbox(monkeypatch):
     monkeypatch.setattr(
         DevelopmentMail,
         "send",
-        lambda self, to, subject, body: mail.append(body.split("#")[-1]),
+        lambda self, to, subject, body: mail.append(body.splitlines()[0].split()[-1]),
     )
     monkeypatch.setattr(settings, "stub_provider", True)
     monkeypatch.setattr(settings, "environment", "test")
@@ -234,8 +234,13 @@ def test_journey(inbox):
     )
     assert a.get("/api/me").status_code == 401
     assert a.post("/api/auth/login", json=body).status_code == 200
+    assert a.post("/api/auth/confirm", json={"purpose": "delete"}).status_code == 200
     assert (
-        a.request("DELETE", "/api/organisation", json={"confirm": "DELETE"}).status_code
+        a.request(
+            "DELETE",
+            "/api/organisation",
+            json={"confirm": "DELETE", "token": inbox[-1]},
+        ).status_code
         == 200
     )
 
