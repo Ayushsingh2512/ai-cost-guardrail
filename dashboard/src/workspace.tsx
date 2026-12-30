@@ -27,6 +27,7 @@ type Data = {
     limit: number;
     status: string;
     portal: boolean;
+    billing_enabled: boolean;
   };
 };
 export function Workspace({ id, name }: { id: string; name: string }) {
@@ -366,6 +367,7 @@ export function Workspace({ id, name }: { id: string; name: string }) {
             </p>
             <progress max={data.billing.limit} value={data.billing.used} />
             {owner &&
+              data.billing.billing_enabled &&
               data.billing.plan === "Free" &&
               ["Pro", "Team"].map((plan) => (
                 <Button key={plan} onClick={() => run(() => pay(plan))}>

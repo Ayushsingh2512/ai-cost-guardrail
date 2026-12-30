@@ -26,7 +26,7 @@ import {
   useLocation,
 } from "react-router-dom";
 
-import { demo, usePreferences } from "./state";
+import { demo, publicDemo, usePreferences } from "./state";
 import { Button } from "./components/ui/button";
 import { Workspace, tools } from "./workspace";
 import { identity } from "./api";
@@ -96,7 +96,16 @@ function Shell() {
   const themeLabel = theme === "dark" ? "Use light theme" : "Use dark theme";
   return (
     <div className="shell">
-      <a className="skip-link" href="#main-content">
+      <a
+        className="skip-link"
+        href="#main-content"
+        onClick={(event) => {
+          if (publicDemo) {
+            event.preventDefault();
+            document.getElementById("main-content")?.focus();
+          }
+        }}
+      >
         Skip to content
       </a>
       <aside className="sidebar">
@@ -174,11 +183,17 @@ function Shell() {
             <div>
               <Braces size={16} />
               <strong>Live demo</strong>
-              <span>Read-only sandbox</span>
+              <span>{publicDemo ? "Sample data · Simulated queries" : "Read-only sandbox"}</span>
             </div>
-            <a href="/app/signup">
-              Start free <ChevronRight size={13} />
-            </a>
+            {publicDemo ? (
+              <a href="https://github.com/Ayushsingh2512/ai-cost-guardrail">
+                View source <ChevronRight size={13} />
+              </a>
+            ) : (
+              <a href="/app/signup">
+                Start free <ChevronRight size={13} />
+              </a>
+            )}
           </div>
         )}
         <main className="main" id="main-content" tabIndex={-1}>

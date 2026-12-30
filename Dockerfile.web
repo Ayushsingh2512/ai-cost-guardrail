@@ -1,11 +1,12 @@
-FROM node:24-alpine AS dashboard
+# Both Node stages emit static files. Use the builder's native architecture.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS dashboard
 WORKDIR /build/dashboard
 COPY dashboard/package*.json ./
 RUN npm ci --no-audit
 COPY dashboard/ ./
 COPY shared/ ../shared/
 RUN npm run build
-FROM node:24-alpine AS marketing
+FROM --platform=$BUILDPLATFORM node:24-alpine AS marketing
 WORKDIR /build/site
 COPY site/package*.json ./
 RUN npm ci --no-audit
@@ -14,6 +15,7 @@ COPY shared/ ../shared/
 COPY dashboard/openapi.json ../dashboard/
 COPY app/plans.json ../app/
 ARG VITE_SITE_URL
+ARG VITE_BILLING_ENABLED
 ARG VITE_STATUS_URL
 ARG VITE_SUPPORT_EMAIL
 ARG VITE_REPO_URL

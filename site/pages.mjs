@@ -8,7 +8,10 @@ import sharp from "sharp";
 import { loadEnv } from "vite";
 const env = { ...loadEnv("production", process.cwd()), ...process.env };
 const origin = new URL(env.VITE_SITE_URL || "http://localhost:8080").origin;
-const plans = JSON.parse(read("../app/plans.json", "utf8"));
+const billingEnabled = env.VITE_BILLING_ENABLED !== "false";
+const plans = JSON.parse(read("../app/plans.json", "utf8")).filter(
+  (plan) => billingEnabled || plan.name === "Free",
+);
 const contract = JSON.parse(read("../dashboard/openapi.json", "utf8"));
 for (const route of ["/api/v1/chat", "/api/v1/rag/query", "/api/usage"])
   if (!contract.paths[route]) throw Error("Missing route " + route);
@@ -35,7 +38,9 @@ const pages = {
   ],
   pricing: [
     "Pricing",
-    "Choose a monthly gateway allowance. Your model provider bills you directly.",
+    billingEnabled
+      ? "Choose a monthly gateway allowance. Your model provider bills you directly."
+      : "The beta includes the Free gateway plan. Bring your own Gemini key.",
     "<table><caption>Provisional monthly plans</caption><thead><tr><th>Plan</th><th>Requests</th><th>Monthly</th></tr></thead><tbody>" +
       plans
         .map(
@@ -60,7 +65,9 @@ const pages = {
       ) +
       section(
         "What happens at the limit?",
-        "The gateway returns HTTP 402. Upgrade through Billing or wait for the next month.",
+        billingEnabled
+          ? "The gateway returns HTTP 402. Upgrade through Billing or wait for the next month."
+          : "The gateway returns HTTP 402. Your allowance resets next month.",
       ),
   ],
   docs: [

@@ -42,6 +42,7 @@ class Settings(BaseSettings):
     github_redirect_uri: str = ""
     github_id: str = ""
     github_secret: str = ""
+    billing_enabled: bool = True
     stripe_secret: str = ""
     stripe_webhook: str = ""
     stripe_pro: str = ""
@@ -135,10 +136,11 @@ class Settings(BaseSettings):
                 "google_secret",
                 "github_id",
                 "github_secret",
-                "stripe_secret",
-                "stripe_webhook",
-                "stripe_pro",
-                "stripe_team",
+                *(
+                    ["stripe_secret", "stripe_webhook", "stripe_pro", "stripe_team"]
+                    if self.billing_enabled
+                    else []
+                ),
                 *(
                     ["resend_api_key"]
                     if self.mail_backend == "resend"
@@ -160,7 +162,7 @@ class Settings(BaseSettings):
                 self.stub_provider
                 or not self.origin.startswith("https://")
                 or len(self.jwt_secret) < 32
-                or self.stripe_pro == self.stripe_team
+                or (self.billing_enabled and self.stripe_pro == self.stripe_team)
             ):
                 raise RuntimeError("Unsafe production settings")
         if (

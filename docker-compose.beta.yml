@@ -1,0 +1,69 @@
+# Use only with the base Compose file and a dedicated production env file.
+x-beta-env: &beta-env
+  ENVIRONMENT: production
+  BILLING_ENABLED: "false"
+  STUB_PROVIDER: "false"
+  DEPLOYMENT_MODE: portfolio
+  SIGNUP_ENABLED: ${SIGNUP_ENABLED:-false}
+  ORIGIN: https://${BETA_HOST:?Set the verified beta hostname}
+  FORWARDED_ALLOW_IPS: 172.30.41.10
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      BETA_HOST: ${BETA_HOST:?Set the verified beta hostname}
+      BETA_ALLOWED_IPS: ${BETA_ALLOWED_IPS:?Set the authorized testers' source IPs or CIDRs}
+    volumes:
+      - ./Caddyfile.beta:/etc/caddy/Caddyfile:ro
+      - beta_tls:/data
+      - beta_caddy_config:/config
+    networks:
+      edge:
+        ipv4_address: 172.30.41.10
+    depends_on: [web, api]
+  web:
+    build:
+      args:
+        VITE_SITE_URL: https://${BETA_HOST:?Set the verified beta hostname}
+        VITE_BILLING_ENABLED: "false"
+    ports: !reset []
+    networks: [edge]
+    restart: unless-stopped
+  api:
+    environment: *beta-env
+    networks: [edge, data]
+    restart: unless-stopped
+  migrate:
+    environment: *beta-env
+    networks: [data]
+  alerts:
+    environment: *beta-env
+    networks: [default, data]
+    restart: unless-stopped
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set a private database password}
+    networks: [data]
+    restart: unless-stopped
+  redis:
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - beta_redis:/data
+    networks: [data]
+    restart: unless-stopped
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.41.0/24
+  data:
+    internal: true
+
+volumes:
+  beta_redis:
+  beta_tls:
+  beta_caddy_config:

@@ -6,7 +6,7 @@ import { defineConfig, loadEnv } from "vite";
 export default defineConfig(({ mode }) => {
   const { VITE_API_PROXY_TARGET } = loadEnv(mode, process.cwd());
   return {
-    base: "/app/",
+    base: mode === "public-demo" ? "./" : "/app/",
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

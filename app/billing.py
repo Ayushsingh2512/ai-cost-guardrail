@@ -25,25 +25,34 @@ def prices():
     return {"Pro": settings.stripe_pro, "Team": settings.stripe_team}
 
 
+def require_billing():
+    if not settings.billing_enabled:
+        raise HTTPException(404, "Payments are disabled")
+
+
 @router.get("/plans", response_model=list[schema.Plan])
 def catalog() -> list[dict]:
-    return plans
+    return (
+        plans if settings.billing_enabled else [p for p in plans if p["name"] == "Free"]
+    )
 
 
 @router.get("/billing", response_model=schema.Billing)
 def billing(user=Depends(actor), db: Session = Depends(get_db)) -> dict:
     row = control(db, user["tenant_id"])
     db.commit()
+    plan = row.plan if settings.billing_enabled else "Free"
     return {
-        "plan": row.plan,
-        "limit": limits[row.plan],
+        "plan": plan,
+        "limit": limits[plan],
         "used": row.requests,
-        "status": row.status,
-        "portal": bool(row.customer),
+        "status": row.status if settings.billing_enabled else "active",
+        "portal": settings.billing_enabled and bool(row.customer),
+        "billing_enabled": settings.billing_enabled,
     }
 
 
-@router.post("/checkout")
+@router.post("/checkout", dependencies=[Depends(require_billing)])
 def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) -> Link:
     price = prices()[body.plan]
     if not price or not settings.stripe_secret:
@@ -80,7 +89,7 @@ def checkout(body: Upgrade, user=Depends(owner), db: Session = Depends(get_db)) 
     return Link.model_validate({"url": session.url})
 
 
-@router.post("/portal")
+@router.post("/portal", dependencies=[Depends(require_billing)])
 def portal(user=Depends(owner), db: Session = Depends(get_db)) -> Link:
     row = control(db, user["tenant_id"])
     if not row.customer or not settings.stripe_secret:
@@ -94,7 +103,7 @@ def portal(user=Depends(owner), db: Session = Depends(get_db)) -> Link:
     )
 
 
-@router.post("/webhook")
+@router.post("/webhook", dependencies=[Depends(require_billing)])
 async def webhook(request: Request, db: Session = Depends(get_db)) -> dict:
     if not settings.stripe_webhook:
         raise HTTPException(503)

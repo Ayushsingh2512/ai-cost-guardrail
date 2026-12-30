@@ -1,5 +1,7 @@
 # Container deployment
 
+For a beta with payments disabled and verification restricted to authorized source IPs, see [Free beta deployment gate](FREE-BETA.md).
+
 ## Local acceptance
 Use a separate project and a disposable environment file. Keep any existing backend .env private. Copy .env.example to .env.hosted and supply random HOSTED_JWT_SECRET and ENCRYPTION_KEY. Generate each separately with Python secrets.token_urlsafe(48) for the signing secret and base64.urlsafe_b64encode(secrets.token_bytes(32)).decode() for encryption. Use a random LOCAL_DB_PASSWORD with URL-safe characters. Set STUB_PROVIDER=true only for local chat tests. Start with docker compose --env-file .env.hosted -p guardrail-local up --build -d and visit http://localhost:8080. Use localhost for Secure cookies. Test mode suppresses mail. For private local verification set GUARDRAIL_ENV=development and MAIL_BACKEND=console. Keep the API console private. See [authentication setup](AUTH-SETUP.md). Test mode omits /token and /tenants/. The compose database volume is independent of the original backend database.
 

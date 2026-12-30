@@ -1,0 +1,25 @@
+{
+	log {
+		exclude http.log.access http.log.error
+	}
+}
+
+{$BETA_HOST} {
+	route {
+		@unverified not remote_ip {$BETA_ALLOWED_IPS}
+		respond @unverified 403
+
+		@api path /api/* /healthz /readyz
+		handle @api {
+			request_body {
+				max_size 1MB
+			}
+			reverse_proxy api:8000 {
+				header_up X-Forwarded-For {http.request.remote.host}
+			}
+		}
+		handle {
+			reverse_proxy web:8080
+		}
+	}
+}

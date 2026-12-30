@@ -71,6 +71,7 @@ class Billing(BaseModel):
     used: int
     limit: int
     portal: bool
+    billing_enabled: bool
 
 
 class Plan(BaseModel):

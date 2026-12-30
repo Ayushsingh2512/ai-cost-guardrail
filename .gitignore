@@ -55,3 +55,4 @@ node_modules/
 # Browser test outputs
 dashboard/test-results/
 dashboard/playwright-report/
+/dashboard/dist-demo/

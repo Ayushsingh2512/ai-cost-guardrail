@@ -10,6 +10,7 @@ x-service: &service
     ORIGIN: ${ORIGIN:-http://localhost:8080}
     STUB_PROVIDER: ${STUB_PROVIDER:-false}
     STRIPE_SECRET: ${STRIPE_SECRET:-}
+    BILLING_ENABLED: ${BILLING_ENABLED:-true}
     STRIPE_WEBHOOK: ${STRIPE_WEBHOOK:-}
     STRIPE_PRO: ${STRIPE_PRO:-}
     STRIPE_TEAM: ${STRIPE_TEAM:-}
@@ -96,6 +97,7 @@ services:
       dockerfile: Dockerfile.web
       args:
         VITE_SITE_URL: ${ORIGIN:-http://localhost:8080}
+        VITE_BILLING_ENABLED: ${BILLING_ENABLED:-true}
         VITE_REPO_URL: ${VITE_REPO_URL:-https://github.com/Ayushsingh2512/ai-cost-guardrail}
         VITE_STATUS_URL: ${VITE_STATUS_URL:-}
         VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}

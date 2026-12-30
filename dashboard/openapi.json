@@ -1807,6 +1807,10 @@
           "portal": {
             "type": "boolean",
             "title": "Portal"
+          },
+          "billing_enabled": {
+            "type": "boolean",
+            "title": "Billing Enabled"
           }
         },
         "type": "object",
@@ -1815,7 +1819,8 @@
           "status",
           "used",
           "limit",
-          "portal"
+          "portal",
+          "billing_enabled"
         ],
         "title": "Billing"
       },

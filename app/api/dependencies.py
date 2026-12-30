@@ -101,7 +101,8 @@ async def get_genai_client(
         t=t,
     ):
         raise HTTPException(403)
-    if row.requests >= limits[row.plan]:
+    plan = row.plan if settings.billing_enabled else "Free"
+    if row.requests >= limits[plan]:
         raise HTTPException(402, "Monthly plan limit reached")
     if not row.provider:
         raise HTTPException(400, "Add a Gemini key first")
@@ -137,7 +138,10 @@ def _check_guardrails(
             model=model,
         )
         with telemetry.stage("rate_limit"):
-            plan = settings.plan_rate_limits[current_user.get("plan", "Free")]
+            plan_name = (
+                current_user.get("plan", "Free") if settings.billing_enabled else "Free"
+            )
+            plan = settings.plan_rate_limits[plan_name]
             key_id = current_user.get("gateway_key_id")
             key_params = (
                 {"key_id": key_id, "key_limit": plan.key} if key_id is not None else {}

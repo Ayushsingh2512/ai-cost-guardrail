@@ -67,6 +67,67 @@ def test_production_gating():
         assert client.post(path).status_code == 404
 
 
+def test_production_beta_settings():
+    from app.core.config import Settings
+
+    config = Settings(
+        _env_file=None,
+        environment="production",
+        billing_enabled=False,
+        jwt_secret=secret(),
+        otp_secret=secret(),
+        encryption_key=secret(),
+        database_url="postgresql+psycopg://db/test",
+        redis_url="redis://cache",
+        origin="https://example.com",
+        google_id="test",
+        google_secret=secret(),
+        github_id="test",
+        github_secret=secret(),
+        mail_backend="smtp",
+        smtp_host="smtp.example.com",
+        smtp_user="sender@example.com",
+        smtp_password=secret(),
+        mail_from="sender@example.com",
+        stub_provider=False,
+        stripe_secret="",
+        stripe_webhook="",
+        stripe_pro="",
+        stripe_team="",
+    )
+    config.check()
+    config.billing_enabled = True
+    with pytest.raises(RuntimeError, match="stripe_secret"):
+        config.check()
+
+
+def test_disabled_billing_blocks_payments_and_enforces_free(inbox, monkeypatch):
+    from app.hosted import limits
+
+    client, _, tenant = register(inbox)
+    with SessionLocal() as db:
+        query(
+            db,
+            "UPDATE controls SET plan='Team', customer='fixture', requests=:n WHERE tenant_id=:t",
+            n=limits["Free"],
+            t=tenant,
+        )
+        db.commit()
+    monkeypatch.setattr(settings, "billing_enabled", False)
+    monkeypatch.setattr(settings, "stripe_secret", "sk_test_fixture")
+    monkeypatch.setattr(settings, "stripe_webhook", secret())
+    monkeypatch.setattr(settings, "stripe_team", "price_fixture")
+    assert client.post("/api/checkout", json={"plan": "Team"}).status_code == 404
+    assert client.post("/api/portal").status_code == 404
+    assert client.post("/api/webhook", content=b"invalid").status_code == 404
+    assert [p["name"] for p in client.get("/api/plans").json()] == ["Free"]
+    status = client.get("/api/billing").json()
+    assert status["plan"] == "Free"
+    assert status["limit"] == limits["Free"]
+    assert status["portal"] is status["billing_enabled"] is False
+    assert client.post("/api/v1/chat", json={"message": "hello"}).status_code == 402
+
+
 def test_chat_incomplete_usage_charges_reservation(inbox, monkeypatch):
     from types import SimpleNamespace
 
